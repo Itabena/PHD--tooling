@@ -156,6 +156,15 @@ class _LiveServer:
             return e.code, json.loads(e.read().decode("utf-8"))
 
 
+def test_open_target_builds_the_right_launch_uri():
+    # 'obsidian' must go through obsidian://web-open (the Web Viewer address
+    # bar treats a bare localhost URL as a search query), fully URL-encoded.
+    assert serve_quiz.open_target("none", 8765) is None
+    assert serve_quiz.open_target("browser", 8765) == "http://127.0.0.1:8765/"
+    assert serve_quiz.open_target("obsidian", 8765) == \
+        "obsidian://web-open?url=http%3A%2F%2F127.0.0.1%3A8765%2F"
+
+
 def test_http_round_trip():
     with tempfile.TemporaryDirectory() as d:
         vault, _ = _make_vault(d)

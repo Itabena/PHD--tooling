@@ -261,6 +261,30 @@ def make_server(vault_root: str, port: int, responses_log: str,
     return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
+def open_target(mode: str, port: int) -> Optional[str]:
+    """The URL/URI --open should launch, or None for mode 'none'.
+
+    'obsidian' uses the Web Viewer's obsidian://web-open URI rather than the
+    viewer's address bar, because the address bar treats a bare localhost URL
+    as a search query (observed 26/07/2026: typing the URL landed on
+    DuckDuckGo) -- the URI route bypasses the bar entirely.
+    """
+    page = f"http://127.0.0.1:{port}/"
+    if mode == "browser":
+        return page
+    if mode == "obsidian":
+        return "obsidian://web-open?url=" + urllib.parse.quote(page, safe="")
+    return None
+
+
+def _launch(target: str) -> None:
+    if os.name == "nt":
+        os.startfile(target)  # handles obsidian:// and http:// alike on Windows
+    else:
+        import webbrowser
+        webbrowser.open(target)
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--vault-root", default=None,
@@ -269,6 +293,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
     parser.add_argument("--responses-log", default=None)
     parser.add_argument("--rejections-log", default=None)
+    parser.add_argument("--open", choices=("none", "obsidian", "browser"), default="none",
+                        help="after the server is up (or found already running), open the "
+                             "quiz page: 'obsidian' = Web Viewer tab via obsidian://web-open, "
+                             "'browser' = default browser")
     args = parser.parse_args(argv)
 
     vault_root = resolve_vault_root(args.vault_root, os.getcwd())
@@ -280,16 +308,23 @@ def main(argv: Optional[list[str]] = None) -> int:
     responses_log = args.responses_log or RESPONSES_LOG
     rejections_log = args.rejections_log or reject.DEFAULT_LOG
 
+    target = open_target(args.open, args.port)
+
     try:
         server = make_server(vault_root, args.port, responses_log, rejections_log)
     except OSError:
-        # Port taken: assume a previous button press left a server running.
+        # Port taken: assume a previous button press left a server running --
+        # still open the page, so the button always lands you on the quiz.
         print(f"port {args.port} already in use -- assuming quizard is already "
               f"serving; open http://127.0.0.1:{args.port}/", file=sys.stderr)
+        if target:
+            _launch(target)
         return 0
 
     print(f"quizard serving http://127.0.0.1:{args.port}/ (vault: {vault_root})",
           file=sys.stderr)
+    if target:
+        _launch(target)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

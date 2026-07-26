@@ -47,8 +47,9 @@ last-attempt history, per-question feedback, final score, sessions auto-appended
 logs through `reject.py`'s validation. The SR/Quiz Generator plugin loop (Phases 1–4 above) is
 **dormant, not removed**: code, tests, and cards format stay green and unchanged; the plugins
 are the user's to uninstall. Recorded in `Quiz Standards.md` -> "Pivot, same day". Phase 5's
-character/CSS idea now naturally targets the quiz page, not the SR modal. Test count: 134/134
-across seven suites.
+character/CSS idea now naturally targets the quiz page, not the SR modal. Test count: 135/135
+across seven suites (the `--open obsidian` launch flag added one more after the first real
+button press showed the Web Viewer address bar treating localhost URLs as search queries).
 
 ---
 
