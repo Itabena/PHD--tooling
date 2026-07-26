@@ -353,6 +353,95 @@ def test_render_quote_review_is_conspicuous():
 
 
 # --------------------------------------------------------------------------- #
+# Tier-2 OCR fallback (Quiz Standards.md, "Tier-2 OCR fallback for
+# high-collision chapters", 24/07/2026). Fixture: fixture-chapter.extract.txt
+# has a garbled line (a literal "\x03q\x03p" standing in for a dropped Δ, the
+# same shape real flag_unmapped_glyphs residue takes); the sibling
+# fixture-chapter.extract.tex carries the OCR-recovered span.
+# --------------------------------------------------------------------------- #
+
+TIER2_DRAFT = (
+    "---\nsource_file: Notes/fixture-chapter.extract.txt\n---\n"
+    "## Q1\ns\n- [x] a\n- [ ] b\n- [ ] c\n\n"
+    'quote: (ΔqΔp) ~ hbar, a standard result.\nlocation: p.1\n'
+)
+
+
+def test_tier2_fallback_path_only_for_frozen_extracts():
+    assert bq._tier2_fallback_path("Book/Extraction/Chapter 2.extract.txt") == (
+        "Book/Extraction/Chapter 2.extract.tex"
+    )
+    assert bq._tier2_fallback_path("Notes/reading-notes.md") is None
+
+
+def test_verify_quote_falls_back_to_tier2_on_primary_miss():
+    draft = bq.parse_draft(TIER2_DRAFT)
+    q = draft.questions[0]
+    message, via_tier2 = bq._verify_quote(q, VAULT, draft.source_file)
+    assert message is None
+    assert via_tier2 is True
+
+
+def test_verify_quote_prefers_primary_and_skips_tier2_when_it_matches():
+    text = (
+        "---\nsource_file: Notes/fixture-chapter.extract.txt\n---\n"
+        "## Q1\ns\n- [x] a\n- [ ] b\n- [ ] c\n\n"
+        "quote: The energy is E = mc^2 and the classic result holds.\nlocation: p.1\n"
+    )
+    draft = bq.parse_draft(text)
+    message, via_tier2 = bq._verify_quote(draft.questions[0], VAULT, draft.source_file)
+    assert message is None
+    assert via_tier2 is False
+
+
+def test_verify_quote_still_misses_when_absent_from_both_files():
+    text = (
+        "---\nsource_file: Notes/fixture-chapter.extract.txt\n---\n"
+        "## Q1\ns\n- [x] a\n- [ ] b\n- [ ] c\n\n"
+        "quote: nothing resembling this appears anywhere.\nlocation: p.1\n"
+    )
+    draft = bq.parse_draft(text)
+    message, via_tier2 = bq._verify_quote(draft.questions[0], VAULT, draft.source_file)
+    assert message is not None
+    assert "not found" in message
+    assert via_tier2 is False
+
+
+def test_build_emits_ocr_fallback_not_quote_warning():
+    draft = bq.parse_draft(TIER2_DRAFT)
+    warnings = bq.build(draft, seed=0, vault_root=VAULT)
+    assert _kinds(warnings, "quote") == []
+    ocr_w = _kinds(warnings, "ocr-fallback")
+    assert len(ocr_w) == 1
+    assert ocr_w[0].qnum == 1
+    assert "extract.tex" in ocr_w[0].message
+
+
+def test_markdown_source_file_never_gets_tier2_fallback():
+    # A reading-note source_file (.md, not a frozen .extract.txt) must not
+    # pick up a same-named .tex sibling even if one happened to exist --
+    # _tier2_fallback_path already guards this; confirmed end to end here via
+    # a quote absent from sample.md, which must miss plainly, not fall back.
+    text = (
+        "---\nsource_file: Notes/sample.md\n---\n"
+        "## Q1\ns\n- [x] a\n- [ ] b\n- [ ] c\n\n"
+        "quote: this text is not in sample.md at all.\nlocation: p.1\n"
+    )
+    draft = bq.parse_draft(text)
+    warnings = bq.build(draft, seed=0, vault_root=VAULT)
+    assert _kinds(warnings, "ocr-fallback") == []
+    assert len(_kinds(warnings, "quote")) == 1
+
+
+def test_render_shows_ocr_fallback_callout():
+    draft = bq.parse_draft(TIER2_DRAFT)
+    warnings = bq.build(draft, seed=0, vault_root=VAULT)
+    md = bq.render_markdown(draft, warnings)
+    assert "> [!info]- Tier-2 OCR-sourced (1)" in md
+    assert "Q1" in md.split("Tier-2 OCR-sourced")[1]
+
+
+# --------------------------------------------------------------------------- #
 # ITFNS regression: regenerate a real quiz and diff against a committed golden.
 # Toy fixtures are too clean to catch anything; this one exercises the parser on
 # real course content (unicode math, multi-line stems, length-matched options)

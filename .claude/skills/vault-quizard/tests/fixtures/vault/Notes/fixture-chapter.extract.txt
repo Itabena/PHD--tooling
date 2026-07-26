@@ -1,0 +1,2 @@
+The energy is E = mc^2 and the classic result holds.
+The uncertainty relation reads (\x03q\x03p) ~ hbar, a standard result.

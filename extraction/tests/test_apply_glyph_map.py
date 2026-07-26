@@ -85,11 +85,46 @@ def test_flag_unmapped_glyphs_ignores_tabs_and_newlines():
     assert agm.flag_unmapped_glyphs(text) == []
 
 
+def test_flag_unmapped_glyphs_ignores_form_feed_page_breaks():
+    # \x0c is pdftotext -layout's own page-break marker (resolve_math_glyphs.py
+    # splits raw text on it as structure), not an unresolved glyph -- a running
+    # header line starting with one must not count as math residue.
+    text = "\x0c26        Chapter 2 • Elements of ensemble theory\nclean line"
+    assert agm.flag_unmapped_glyphs(text) == []
+    # A real unmapped glyph elsewhere on the same kind of line still flags.
+    text_with_real_glyph = "\x0c26 Chapter 2\nThe number \x04(0) of Section 1.2."
+    flagged = agm.flag_unmapped_glyphs(text_with_real_glyph)
+    assert [ln for ln, _, _ in flagged] == [2]
+
+
 def test_flag_unmapped_glyphs_never_rewrites():
     text = "hc \x06 2 \x071/2"
     before = text
     agm.flag_unmapped_glyphs(text)
     assert text == before  # detector took no action on its input
+
+
+def test_collision_rate_counts_flagged_lines_over_total_lines():
+    text = "clean\n\x04(0)\nclean\nclean"  # 1 flagged of 4 lines
+    assert agm.collision_rate(text) == 0.25
+
+
+def test_collision_rate_ignores_form_feed_and_tabs():
+    text = "\x0cheader\nclean\ttabbed\nclean"  # 0 flagged of 3 lines
+    assert agm.collision_rate(text) == 0.0
+
+
+def test_crosses_collision_threshold_uses_default():
+    below = "\n".join(["clean"] * 99 + ["\x04(0)"])  # 1/100 = 1%, well under 5%
+    above = "\x04(0)\n\x06(0)\nclean"  # 2/3 flagged, well over 5%
+    assert agm.crosses_collision_threshold(below) is False
+    assert agm.crosses_collision_threshold(above) is True
+
+
+def test_crosses_collision_threshold_respects_explicit_value():
+    text = "\x04(0)\nclean\nclean\nclean"  # 25% flagged
+    assert agm.crosses_collision_threshold(text, threshold=0.5) is False
+    assert agm.crosses_collision_threshold(text, threshold=0.1) is True
 
 
 def test_glyph_map_does_not_contain_ambiguous_control_byte_entries():

@@ -101,14 +101,48 @@ def flag_unmapped_glyphs(mapped_text: str) -> list[tuple[int, str, str]]:
     """Return (1-based line number, hex byte, line text) for every stray control
     character surviving in *already-mapped* text. Run this after apply_map, not
     before -- the point is to catch what the map's literal entries did not (and,
-    per the module docstring, should not try to) resolve. Detection only."""
+    per the module docstring, should not try to) resolve. Detection only.
+
+    `\\x0c` (form feed) is excluded alongside `\\t` for the same reason: it isn't
+    a glyph poppler failed to identify, it's `pdftotext -layout`'s own page-break
+    marker -- `resolve_math_glyphs.py` already splits raw text on it as
+    structure, not corruption. Counting it here inflates a residue count by one
+    per page break in the chapter without flagging anything a screenshot
+    fallback could fix (finding: Source Note Types, 24/07/2026)."""
     flagged: list[tuple[int, str, str]] = []
     for i, line in enumerate(mapped_text.split("\n"), start=1):
         for ch in line:
-            if ord(ch) < 32 and ch not in ("\t",):
+            if ord(ch) < 32 and ch not in ("\t", "\x0c"):
                 flagged.append((i, hex(ord(ch)), line))
                 break
     return flagged
+
+
+# Default line for "this chapter is worth a tier-2 OCR pass" -- see Quiz
+# Standards.md, "Tier-2 OCR fallback for high-collision chapters" (24/07/2026).
+# Round, not fitted to land on one chapter or exclude another: measured
+# against Pathria Ch.2 (46/694 = 6.6%) and Ch.1 (142/1182 = 12.0%), both of
+# which cross it -- only Ch.2 has been prototyped and frozen so far (see that
+# note for why Ch.1 isn't just done here too).
+DEFAULT_COLLISION_THRESHOLD = 0.05
+
+
+def collision_rate(mapped_text: str) -> float:
+    """Fraction of lines `flag_unmapped_glyphs` still flags on already-mapped
+    text -- the measurement behind the tier-2 OCR fallback threshold. Not a
+    repair, just a count; a chapter crossing the threshold is a candidate for
+    a `.extract.tex` fallback, decided and produced separately (Quiz
+    Standards.md), never automatically here."""
+    lines = mapped_text.split("\n")
+    if not lines:
+        return 0.0
+    return len(flag_unmapped_glyphs(mapped_text)) / len(lines)
+
+
+def crosses_collision_threshold(
+    mapped_text: str, threshold: float = DEFAULT_COLLISION_THRESHOLD
+) -> bool:
+    return collision_rate(mapped_text) >= threshold
 
 
 def main(argv: Optional[list[str]] = None) -> int:
@@ -120,6 +154,12 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="print suspected letter-spacing lines to stderr; detection only")
     parser.add_argument("--flag-unmapped-glyphs", action="store_true",
                         help="print lines with a stray control byte after mapping; detection only")
+    parser.add_argument("--collision-rate", action="store_true",
+                        help="print the fraction of lines flagged by --flag-unmapped-glyphs "
+                             "and whether that crosses the tier-2 OCR fallback threshold "
+                             f"(default {DEFAULT_COLLISION_THRESHOLD * 100:.0f}%%); measurement "
+                             "only, does not decide or build the fallback itself")
+    parser.add_argument("--collision-threshold", type=float, default=DEFAULT_COLLISION_THRESHOLD)
     args = parser.parse_args(argv)
 
     with open(args.raw, encoding="utf-8") as fh:
@@ -144,6 +184,13 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"{len(glyph_flagged)} line(s) flagged -- extraction produced an "
                   f"unrenderable glyph; do not guess its identity, route to the "
                   f"screenshot fallback.", file=sys.stderr)
+
+    if args.collision_rate:
+        rate = collision_rate(mapped)
+        crosses = rate >= args.collision_threshold
+        verdict = "crosses" if crosses else "under"
+        print(f"collision rate: {rate:.1%} ({verdict} the {args.collision_threshold:.0%} "
+              f"tier-2 OCR fallback threshold)", file=sys.stderr)
 
     if args.out:
         with open(args.out, "w", encoding="utf-8") as fh:

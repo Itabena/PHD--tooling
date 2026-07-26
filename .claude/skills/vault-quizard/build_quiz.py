@@ -41,7 +41,11 @@ still matches. Per the standard, a mismatch increasingly often means "check the
 extraction" rather than "the model lied," since poppler's glyph-repair fallback
 byte is not one-to-one (see `a - logistics/Source Note Types.md`) -- read a
 quote-match warning as an extraction-artifact candidate first, fabrication
-second.
+second. On a chapter whose collision rate crossed the tier-2 OCR fallback
+threshold (`a - logistics/Quiz Standards.md`, "Tier-2 OCR fallback for
+high-collision chapters"), a primary miss also gets checked against a sibling
+`<chapter>.extract.tex` before being called a miss; a hit there ships with a
+separate, non-integrity `ocr-fallback` flag rather than a `quote` warning.
 
 Two durable outputs come out of a build: a human-readable `*.quiz.md` for
 at-a-glance review, and a `*.quiz-bank.json` question bank -- the artifact the
@@ -173,7 +177,7 @@ class Draft:
 @dataclass
 class Warning:
     qnum: int
-    kind: str  # "length" | "quote" | "traceability"
+    kind: str  # "length" | "quote" | "traceability" | "ocr-fallback"
     message: str
 
     def __str__(self) -> str:
@@ -394,18 +398,63 @@ def build(
                 warnings.append(Warning(i, "length", flag))
 
         if vault_root is not None:
-            quote_miss = _verify_quote(q, vault_root, draft.source_file)
+            quote_miss, via_tier2 = _verify_quote(q, vault_root, draft.source_file)
             if quote_miss is not None:
                 warnings.append(Warning(i, "quote", quote_miss))
+            elif via_tier2:
+                warnings.append(Warning(i, "ocr-fallback",
+                    "source_quote verified against the tier-2 OCR fallback "
+                    "(*.extract.tex), not the primary text layer -- the quote "
+                    "is real, just audited against a second source; see Quiz "
+                    "Standards.md, \"Tier-2 OCR fallback for high-collision "
+                    "chapters.\""))
 
         if not q.location:
             warnings.append(Warning(i, "traceability", "no location — cannot trace back to the page."))
     return warnings
 
 
+def _tier2_fallback_path(source_file: str) -> Optional[str]:
+    """Sibling tier-2 OCR fallback path for a frozen extract, or None.
+
+    Per Quiz Standards.md, "Tier-2 OCR fallback for high-collision chapters"
+    (24/07/2026): only `<chapter>.extract.txt` has a `<chapter>.extract.tex`
+    sibling -- a markdown source_file (a reading note, not a frozen extract)
+    has no such fallback, by design, since the fallback exists specifically
+    for the frozen-artifact residue tier-1 repair can't reach.
+    """
+    if source_file.endswith(".extract.txt"):
+        return source_file[: -len(".txt")] + ".tex"
+    return None
+
+
+def _read_tier2_fallback(path: str) -> Optional[str]:
+    """Concatenate the RECOVERED_TEXT column of a `.extract.tex` fallback file.
+
+    Format: `LINE_RANGE<TAB>PAGE<TAB>RECOVERED_TEXT` per entry, `#` comments
+    and blank lines skipped -- see the frozen `Chapter 2.extract.tex` for a
+    real example. Returns None if the file doesn't exist or can't be read; a
+    missing fallback is not an error, most chapters don't have one.
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return None
+    recovered: list[str] = []
+    for raw in lines:
+        line = raw.rstrip("\n")
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t", 2)
+        if len(parts) == 3:
+            recovered.append(parts[2])
+    return "\n".join(recovered)
+
+
 def _verify_quote(
     q: Question, vault_root: str, source_file: Optional[str]
-) -> Optional[str]:
+) -> tuple[Optional[str], bool]:
     """The standard's core check: does source_quote appear in source_file?
 
     Literal substring match, tolerant only of whitespace (line wrapping). A miss
@@ -413,23 +462,38 @@ def _verify_quote(
     flagged, so it can be adjudicated by hand against the source at quiz time. A
     question that cannot be verified (no quote, unreadable source) is flagged
     too, rather than given the benefit of the doubt.
+
+    Returns (warning_message, matched_via_tier2). On a primary miss, and only
+    when source_file is a frozen extract with a sibling `.extract.tex`, the
+    quote is also tried against that fallback (Quiz Standards.md, "Tier-2 OCR
+    fallback for high-collision chapters") before being called a miss. A hit
+    there still returns `(None, True)` -- not a failure, but worth surfacing
+    as a distinct signal (build() turns it into an "ocr-fallback" warning)
+    since the quote is verified against a second source, not the first.
     """
     if not q.quote:
-        return "no source_quote — the question cannot be verified against the source."
+        return "no source_quote — the question cannot be verified against the source.", False
     if not source_file:
-        return "no source_file — cannot locate the source to verify the quote."
+        return "no source_file — cannot locate the source to verify the quote.", False
     path = os.path.join(vault_root, source_file)
     try:
         with open(path, encoding="utf-8") as fh:
             contents = fh.read()
     except OSError:
-        return f'could not read source_file "{source_file}" to verify the quote.'
+        return f'could not read source_file "{source_file}" to verify the quote.', False
     if normalize_ws(q.quote) in normalize_ws(contents):
-        return None
+        return None, False
+
+    tier2_rel = _tier2_fallback_path(source_file)
+    if tier2_rel:
+        tier2_contents = _read_tier2_fallback(os.path.join(vault_root, tier2_rel))
+        if tier2_contents and normalize_ws(q.quote) in normalize_ws(tier2_contents):
+            return None, True
+
     return (
         f'source_quote not found in "{source_file}" — treat as possible '
         f"fabrication and verify by hand before trusting this question."
-    )
+    ), False
 
 
 def _length_flag(
@@ -520,6 +584,7 @@ def render_markdown(draft: Draft, warnings: list["Warning"]) -> str:
     quote_w = [w for w in warnings if w.kind == "quote"]
     length_w = [w for w in warnings if w.kind == "length"]
     trace_w = [w for w in warnings if w.kind == "traceability"]
+    ocr_w = [w for w in warnings if w.kind == "ocr-fallback"]
 
     def _loc(qnum: int) -> str:
         loc = draft.questions[qnum - 1].location
@@ -535,6 +600,21 @@ def render_markdown(draft: Draft, warnings: list["Warning"]) -> str:
             "quote is invented, reject it as `fabricated-quote`."
         )
         for w in quote_w:
+            out.append(f"> - Q{w.qnum}: {w.message}{_loc(w.qnum)}")
+        out.append("")
+
+    # Not an integrity signal like a quote miss -- the quote is genuinely
+    # verified, just against the tier-2 fallback instead of the primary text
+    # layer. Still surfaced conspicuously (span-level attribution: which file
+    # backs this question), collapsed rather than expanded since it isn't
+    # something to adjudicate, just something to know.
+    if ocr_w:
+        out.append(f"> [!info]- Tier-2 OCR-sourced ({len(ocr_w)})")
+        out.append(
+            "> Verified against the tier-2 OCR fallback extract "
+            "(`*.extract.tex`), not the primary `*.extract.txt`."
+        )
+        for w in ocr_w:
             out.append(f"> - Q{w.qnum}: {w.message}{_loc(w.qnum)}")
         out.append("")
 
