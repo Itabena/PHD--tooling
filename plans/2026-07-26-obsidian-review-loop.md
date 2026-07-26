@@ -22,15 +22,23 @@ The spike exposed two implementation details rather than blockers:
 - Spaced Repetition may write `<!--SR:...-->` either before or after the qid comment depending on
   card type. The exporter merge must accept both layouts.
 
-**Remaining work:**
+**Remaining work (updated 26/07/2026, later the same day):**
 
 - [ ] Immediate operational check: confirm the Obsidian Git plugin's auto-commit feature is back
-  on after the spike.
-- [ ] Phase 1 — draft the dated `Quiz Standards.md` design section; human reviews and pastes it.
-- [ ] Phase 2 — implement and test `export_srs.py`.
-- [ ] Phase 3 — implement and test `harvest_feedback.py`.
-- [ ] Phase 4 — draft/update workflow and cross-machine documentation; human approves vault prose.
-- [ ] Phase 5 — optional quizard character and CSS, strictly after Phases 1–4.
+  on after the spike. **Still pending — human GUI action.**
+- [x] Phase 1 — dated `Quiz Standards.md` section drafted, approved by the human, and (with
+  explicit authorization) written into the vault note. Vault commit `docs: in-Obsidian spaced
+  review design`.
+- [x] Phase 2 — `export_srs.py` implemented; 23 new tests in `tests/test_export_srs.py`.
+- [x] Phase 3 — `harvest_feedback.py` implemented; 14 new tests in `tests/test_harvest_feedback.py`.
+- [x] Phase 4 — `SKILL.md` "Reviewing in Obsidian" section; vault notes `Using the Vault Tools.md`
+  (the day-to-day loop) and `Windows and cross-machine setup.md` (plugins-by-pull, updated test
+  count 129/129, don't-review-on-both-machines rule) updated with explicit authorization.
+- [ ] Phase 5 — optional quizard character and CSS, strictly after Phases 1–4. Not started;
+  awaiting a human go/no-go (also gated on both repos being pushed).
+
+All 92 pre-existing tests pass unmodified; zero diff against every PROTECTED path was verified
+against the branch point. Neither repo has been pushed (not yet authorized).
 
 ---
 
