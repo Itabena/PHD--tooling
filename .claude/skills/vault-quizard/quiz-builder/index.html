@@ -4,56 +4,150 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>vault-quizard</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>%F0%9F%A7%99</text></svg>">
 <style>
+  /* Palette follows Obsidian's own light/dark surfaces so the page sits inside
+     a Web viewer tab without glare, and follows the viewer's theme by default
+     (a manual toggle overrides it and sticks). Correct stays GREEN and wrong
+     stays RED in both themes -- per Quiz Standards those two must never be
+     re-skinned into the accent color, and each also carries a ✓/✗ glyph so the
+     judgement never depends on color alone. */
+  :root, :root[data-theme="light"] {
+    --paper: #ffffff; --paper-alt: #f6f6f6; --card: #fbfbfb;
+    --ink: #1f1f22; --muted: #6a6a72; --line: #e0e0e4;
+    --accent: #6c4fd6; --accent-soft: #efeaff;
+    --good: #17803d; --good-soft: #e6f6ec;
+    --bad: #c0322b; --bad-soft: #fdeceb;
+    --notice: #9a6700; --notice-soft: #fdf3d7;
+    --warn-soft: #fdf3d7; --warn-line: #d4a017;
+    --shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 24px rgba(0,0,0,.05);
+    --hat: #6c4fd6; --hat2: #8b6cef; --robe: #4b3fa8; --skin: #f2c9a0;
+    --beard: #dcdce4; --glass: #2b2b31; --potion: #3fb27f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #1e1e1e; --paper-alt: #161616; --card: #262626;
+      --ink: #dcdcdc; --muted: #9a9a9a; --line: #363636;
+      --accent: #a48cf5; --accent-soft: #2a2440;
+      --good: #4ac26b; --good-soft: #16301f;
+      --bad: #f0716a; --bad-soft: #35191a;
+      --notice: #d9a441; --notice-soft: #332711;
+      --warn-soft: #332711; --warn-line: #b8860b;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
+      --hat: #8b6cef; --hat2: #a48cf5; --robe: #5a4bc4; --skin: #e6b98c;
+      --beard: #e8e8f0; --glass: #12121a; --potion: #4ac26b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #1e1e1e; --paper-alt: #161616; --card: #262626;
+    --ink: #dcdcdc; --muted: #9a9a9a; --line: #363636;
+    --accent: #a48cf5; --accent-soft: #2a2440;
+    --good: #4ac26b; --good-soft: #16301f;
+    --bad: #f0716a; --bad-soft: #35191a;
+    --notice: #d9a441; --notice-soft: #332711;
+    --warn-soft: #332711; --warn-line: #b8860b;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.3);
+    --hat: #8b6cef; --hat2: #a48cf5; --robe: #5a4bc4; --skin: #e6b98c;
+    --beard: #e8e8f0; --glass: #12121a; --potion: #4ac26b;
+  }
+  /* Chrome in a UI sans (Obsidian's own Inter when present, else the best
+     system face); question text in a reading serif, which carries physics
+     notation and long stems better than the UI face does. All local -- the
+     page is served offline and must never reach for a webfont. */
   :root {
-    --ink: #252524; --muted: #6b6b66; --line: #deddd6;
-    --paper: #f8f7f2; --card: #fffefa;
-    --accent: #315f73; --accent-soft: #dfeef2;
-    --good: #267044; --good-soft: #e2f2e8;
-    --bad: #a53b35; --bad-soft: #f9e5e3;
-    --notice: #a6790e; --notice-soft: #fbeecb;
-    --warn-soft: #fff1cb; --warn-line: #d39422;
+    --font-ui: Inter, "Segoe UI Variable Text", "Segoe UI", -apple-system,
+               BlinkMacSystemFont, system-ui, sans-serif;
+    --font-read: "Iowan Old Style", "Palatino Linotype", Palatino, Charter,
+                 Georgia, "Times New Roman", serif;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; background: var(--paper); color: var(--ink);
-    font-family: Charter, Georgia, "Times New Roman", serif;
-    font-size: 18px; line-height: 1.6;
+    font-family: var(--font-ui);
+    font-size: 17px; line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 820px; margin: 0 auto; padding: 28px 20px 80px; }
-  h1 { font-size: clamp(1.6rem, 5vw, 2.1rem); line-height: 1.15; margin: 0 0 .45em; }
-  h2 { font-size: 1.2rem; margin-top: 1.6em; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 {
+    font-size: clamp(1.7rem, 5vw, 2.2rem); line-height: 1.1; margin: 0 0 .3em;
+    letter-spacing: -.02em; font-weight: 650;
+  }
+  h2 { font-size: 1.05rem; margin-top: 1.7em; font-weight: 600; letter-spacing: -.01em; }
   .muted { color: var(--muted); }
   button {
-    font: inherit; cursor: pointer; border: 1px solid var(--line);
-    background: var(--card); color: var(--ink); border-radius: 10px; padding: 10px 17px;
+    font: inherit; font-family: var(--font-ui); cursor: pointer;
+    border: 1px solid var(--line); background: var(--card); color: var(--ink);
+    border-radius: 9px; padding: 9px 16px;
+    transition: border-color .12s ease, background .12s ease, transform .06s ease;
   }
   button:hover:not(:disabled) { border-color: var(--accent); }
-  button:disabled { opacity: .45; cursor: default; }
-  button.primary { color: white; background: var(--accent); border-color: var(--accent); }
-  button.primary:hover:not(:disabled) { filter: brightness(.92); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { color: #fff; background: var(--accent); border-color: var(--accent); }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
   textarea { font: inherit; width: 100%; }
 
-  #load { padding-top: min(8vh, 60px); }
-  .intro { max-width: 650px; }
+  /* The quizard himself. Inline SVG (not an external file) so the page stays
+     one self-contained document -- the server only serves "/" and the page must
+     also work opened straight off disk. */
+  .wiz { width: 100%; height: auto; display: block; overflow: visible; }
+  .wiz-sm { width: 92px; flex: none; }
+  .wiz-md { width: 130px; flex: none; }
+  .wiz-lg { width: 168px; flex: none; }
+  .titlerow { display: flex; align-items: flex-end; gap: 18px; margin-bottom: 6px; }
+  .titlerow > div { flex: 1; min-width: 0; }
+  .bubble {
+    position: relative; background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 10px 14px; font-size: .9rem; color: var(--muted);
+    box-shadow: var(--shadow);
+  }
+  .bubble::after {
+    content: ""; position: absolute; left: -7px; top: 16px; width: 12px; height: 12px;
+    background: var(--card); border-left: 1px solid var(--line);
+    border-bottom: 1px solid var(--line); transform: rotate(45deg);
+  }
+  /* Idle motion, but never for someone who asked the OS to calm things down. */
+  @media (prefers-reduced-motion: no-preference) {
+    .wiz-bob { animation: bob 4.5s ease-in-out infinite; transform-origin: 50% 100%; }
+    .bubbles { animation: fizz 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
+    @keyframes bob { 0%,100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-5px) rotate(1deg); } }
+    @keyframes fizz { 0%,100% { opacity: .55; transform: translateY(0) scale(.96); } 50% { opacity: 1; transform: translateY(-4px) scale(1.05); } }
+  }
+
+  .themetoggle {
+    position: fixed; top: 12px; right: 14px; z-index: 5;
+    padding: 6px 10px; font-size: .8rem; border-radius: 8px; opacity: .6;
+  }
+  .themetoggle:hover { opacity: 1; }
+
+  #load { padding-top: min(6vh, 48px); }
+  .intro { max-width: 660px; }
   .filebox {
     border: 1.5px dashed var(--line); border-radius: 12px; padding: 20px;
     text-align: center; margin: 18px 0; background: var(--card);
   }
   .bankline {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px;
-    margin: 6px 0; background: var(--card); font-size: .92rem;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px;
+    margin: 7px 0; background: var(--card); font-size: .92rem;
+    transition: border-color .12s ease, background .12s ease;
   }
+  label.bankline:hover { border-color: var(--accent); background: var(--accent-soft); }
   .bankline .rm { color: var(--bad); cursor: pointer; border: none; background: none; padding: 2px 6px; }
 
   .qhead {
     display: grid; grid-template-columns: 1fr auto; gap: 5px 14px; align-items: baseline;
     margin: -8px -8px 0; padding: 15px 8px 11px; border-bottom: 1px solid var(--line);
   }
-  .qnum { font-weight: bold; }
+  .qnum { font-weight: 600; letter-spacing: -.01em; }
   .qsrc { color: var(--accent); font-size: .82rem; }
-  .qtext { margin: 24px 0 16px; font-size: 1.06em; white-space: pre-wrap; }
+  .qbody { display: flex; align-items: flex-start; gap: 16px; }
+  .qbody > .qmain { flex: 1; min-width: 0; }
+  .qtext {
+    margin: 22px 0 16px; font-family: var(--font-read);
+    font-size: 1.16em; line-height: 1.5; white-space: pre-wrap;
+  }
   .hint { margin: -8px 0 13px; color: var(--muted); font-size: .88rem; }
 
   .callout {
@@ -64,16 +158,24 @@
 
   .opt {
     display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left;
-    margin: 9px 0; padding: 12px 15px; border: 1.5px solid var(--line); border-radius: 12px;
+    margin: 9px 0; padding: 13px 16px; border: 1.5px solid var(--line); border-radius: 11px;
     background: var(--card); white-space: pre-wrap;
+    font-family: var(--font-read); font-size: 1.02em;
   }
-  .opt .key { font-weight: bold; min-width: 1.3em; color: var(--accent); }
+  .opt .key { font-weight: 700; min-width: 1.3em; color: var(--accent); font-family: var(--font-ui); }
   .opt.selected { border-color: var(--accent); background: var(--accent-soft); }
+  /* Green/red are load-bearing and stay exactly that in both themes -- plus a
+     glyph, so the verdict survives a colorblind reader or a themed screenshot. */
   .opt.correct { border-color: var(--good); background: var(--good-soft); }
   .opt.wrong { border-color: var(--bad); background: var(--bad-soft); }
+  .opt.correct::after, .opt.wrong::after {
+    margin-left: auto; font-family: var(--font-ui); font-weight: 700; font-size: 1.05em;
+  }
+  .opt.correct::after { content: "✓"; color: var(--good); }
+  .opt.wrong::after { content: "✗"; color: var(--bad); }
   .opt.locked { cursor: default; }
 
-  .verdict { font-weight: bold; margin-top: 14px; }
+  .verdict { font-weight: 650; margin-top: 14px; font-size: 1.05em; }
   .verdict.ok { color: var(--good); }
   .verdict.no { color: var(--bad); }
 
@@ -98,13 +200,104 @@
   }
   pre.log {
     margin: 10px 0 0; padding: 13px; overflow-x: auto; white-space: pre-wrap;
-    border-radius: 8px; background: #f1f0ea; font: .76rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    border-radius: 8px; background: var(--paper-alt); color: var(--muted);
+    font: .76rem/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
     max-height: 260px; overflow-y: auto;
   }
   .copy-status { min-height: 1.4em; color: var(--good); font-size: .85rem; }
+  .scorebig { font-size: 2.6rem; font-weight: 700; letter-spacing: -.03em; line-height: 1; }
 </style>
 </head>
 <body>
+<!-- The quizard, drawn once as reusable symbols. Three poses: stirring a
+     cauldron while you choose a chapter, pointing at whatever he just asked
+     you, and hoisting a beaker at the results. Hand-authored paths, plain
+     text, themed through the CSS variables above. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <g id="wiz-head">
+      <!-- hat -->
+      <path d="M50 4 C46 20 38 34 24 44 C36 50 64 50 76 44 C62 34 54 20 50 4 Z"
+            fill="var(--hat)"/>
+      <path d="M50 4 C49 16 46 26 40 35 C46 38 54 38 60 35 C54 26 51 16 50 4 Z"
+            fill="var(--hat2)" opacity=".55"/>
+      <path d="M22 44 C36 52 64 52 78 44 C79 48 79 50 78 52 C64 60 36 60 22 52 C21 50 21 48 22 44 Z"
+            fill="var(--robe)"/>
+      <path d="M50 12 l2.2 4.6 5 .7 -3.6 3.5 .9 5 -4.5-2.4 -4.5 2.4 .9-5 -3.6-3.5 5-.7 Z"
+            fill="#ffd873"/>
+      <circle cx="36" cy="30" r="1.8" fill="#ffd873" opacity=".9"/>
+      <circle cx="63" cy="26" r="1.4" fill="#ffd873" opacity=".75"/>
+      <!-- face -->
+      <path d="M34 52 C34 70 40 80 50 80 C60 80 66 70 66 52 Z" fill="var(--skin)"/>
+      <!-- wild eyebrows, deliberately uneven -->
+      <path d="M35 55 C39 51 45 51 48 54" stroke="var(--beard)" stroke-width="2.6"
+            fill="none" stroke-linecap="round"/>
+      <path d="M53 53 C57 50 62 51 65 56" stroke="var(--beard)" stroke-width="2.6"
+            fill="none" stroke-linecap="round"/>
+      <!-- big round glasses, one lens askew -->
+      <g stroke="var(--glass)" stroke-width="2.4" fill="#cfe9ff" fill-opacity=".45">
+        <circle cx="42" cy="62" r="8"/>
+        <circle cx="60" cy="61" r="8.6"/>
+      </g>
+      <path d="M50 62 h2" stroke="var(--glass)" stroke-width="2.4"/>
+      <circle cx="43" cy="63" r="2.4" fill="var(--glass)"/>
+      <circle cx="61" cy="60" r="2.8" fill="var(--glass)"/>
+      <circle cx="44" cy="62" r=".9" fill="#fff"/>
+      <circle cx="62" cy="59" r="1" fill="#fff"/>
+      <!-- beard -->
+      <path d="M36 70 C34 86 40 100 50 104 C60 100 66 86 64 70
+               C60 76 56 78 50 78 C44 78 40 76 36 70 Z" fill="var(--beard)"/>
+      <path d="M46 72 h8 a4 4 0 0 1 -8 0 Z" fill="#b8574e" opacity=".8"/>
+    </g>
+
+    <!-- Pose 1: stirring the cauldron -->
+    <g id="wiz-brew">
+      <use href="#wiz-head" x="22" y="0"/>
+      <path d="M52 96 C40 100 34 112 34 126 h68 c0-14 -6-26 -18-30 Z" fill="var(--robe)"/>
+      <g class="bubbles">
+        <circle cx="104" cy="96" r="4.5" fill="var(--potion)" opacity=".8"/>
+        <circle cx="115" cy="88" r="3" fill="var(--potion)" opacity=".6"/>
+        <circle cx="97" cy="86" r="2.4" fill="var(--potion)" opacity=".5"/>
+      </g>
+      <ellipse cx="108" cy="108" rx="24" ry="6" fill="var(--potion)"/>
+      <path d="M84 108 h48 c0 16 -8 24 -24 24 c-16 0 -24 -8 -24 -24 Z" fill="var(--glass)"/>
+      <path d="M84 108 h48" stroke="var(--hat2)" stroke-width="3" stroke-linecap="round"/>
+      <path d="M74 104 C86 96 96 92 106 96" stroke="var(--skin)" stroke-width="7"
+            fill="none" stroke-linecap="round"/>
+      <path d="M100 78 L112 100" stroke="#a2764a" stroke-width="4" stroke-linecap="round"/>
+    </g>
+
+    <!-- Pose 2: pointing at the question -->
+    <g id="wiz-point">
+      <use href="#wiz-head" x="0" y="0"/>
+      <path d="M40 96 C28 100 22 112 22 126 h56 c0-14 -6-26 -18-30 Z" fill="var(--robe)"/>
+      <path d="M62 102 C78 100 92 92 104 80" stroke="var(--skin)" stroke-width="7"
+            fill="none" stroke-linecap="round"/>
+      <circle cx="107" cy="77" r="4.6" fill="var(--skin)"/>
+      <path d="M112 72 l10 -10" stroke="var(--hat2)" stroke-width="3.4" stroke-linecap="round"/>
+      <circle cx="124" cy="60" r="3.4" fill="#ffd873"/>
+    </g>
+
+    <!-- Pose 3: results, beaker aloft -->
+    <g id="wiz-cheer">
+      <use href="#wiz-head" x="0" y="0"/>
+      <path d="M40 96 C28 100 22 112 22 126 h56 c0-14 -6-26 -18-30 Z" fill="var(--robe)"/>
+      <path d="M60 100 C74 96 84 84 86 68" stroke="var(--skin)" stroke-width="7"
+            fill="none" stroke-linecap="round"/>
+      <path d="M78 62 h18 l-4 20 c-1 5 -9 5 -10 0 Z" fill="var(--potion)" opacity=".85"/>
+      <path d="M78 62 h18 l-4 20 c-1 5 -9 5 -10 0 Z" fill="none"
+            stroke="var(--glass)" stroke-width="2.2"/>
+      <g class="bubbles">
+        <circle cx="87" cy="54" r="3.2" fill="var(--potion)" opacity=".75"/>
+        <circle cx="95" cy="47" r="2.2" fill="var(--potion)" opacity=".55"/>
+      </g>
+      <path d="M28 100 C18 96 14 86 16 76" stroke="var(--skin)" stroke-width="7"
+            fill="none" stroke-linecap="round"/>
+    </g>
+  </defs>
+</svg>
+
+<button class="themetoggle" id="theme-toggle" title="Switch light / dark">◑</button>
 <main class="wrap">
   <section id="load"></section>
   <section id="quiz" hidden></section>
@@ -166,9 +359,23 @@ let responses = [];   // accumulated feedback entries for this whole session
 let serverMode = false; // true when serve_quiz.py answers /banks -- picker + auto-log
 let serverBanks = [];   // /banks payload in server mode
 
+/* The quizard's three poses, sized per screen. viewBox is deliberately wider
+   than the figure so the cauldron / pointing arm are not clipped. */
+function wizard(pose, size = "wiz-md", extraClass = "wiz-bob") {
+  const box = pose === "wiz-brew" ? "0 0 140 132" : "0 0 132 132";
+  return `<svg class="wiz ${size} ${extraClass}" viewBox="${box}" aria-hidden="true">
+    <use href="#${pose}"/></svg>`;
+}
+
 function renderLoad() {
   screens.load.innerHTML = `
-    <h1>vault-quizard</h1>
+    <div class="titlerow">
+      ${wizard("wiz-brew", "wiz-md")}
+      <div>
+        <h1>vault-quizard</h1>
+        <div class="bubble">Bring me your question banks and I shall stir them into a sitting.</div>
+      </div>
+    </div>
     <p class="intro muted">Load one or more <code>*.quiz-bank.json</code> files -- one per chapter.
       Loading several assembles them into one sitting; nothing is regenerated or re-verified here.</p>
     <div class="filebox">
@@ -234,7 +441,13 @@ function renderServerLoad() {
       </label>`;
   }).join("");
   screens.load.innerHTML = `
-    <h1>vault-quizard</h1>
+    <div class="titlerow">
+      ${wizard("wiz-brew", "wiz-md")}
+      <div>
+        <h1>vault-quizard</h1>
+        <div class="bubble">Choose your chapters. I have kept the cauldron warm.</div>
+      </div>
+    </div>
     <p class="intro muted">Pick the chapter bank(s) to be quizzed on. Several at once assembles
       one sitting; nothing is regenerated or re-verified here. History is your own log --
       what is due is your call.</p>
@@ -351,11 +564,16 @@ function renderQuestion() {
       <div><span class="qnum">Question ${pos + 1} / ${sitting.length}</span></div>
       <div class="qsrc">${escapeHtml(item.bankName)}</div>
     </header>
-    <div class="qtext">${escapeHtml(q.stem || "")}</div>
-    ${q.kind === "multi" ? '<div class="hint">Select all that apply.</div>' : ""}
-    ${warningsHtml}
-    ${optionHtml}
-    ${verdictHtml}
+    <div class="qbody">
+      ${wizard("wiz-point", "wiz-sm")}
+      <div class="qmain">
+        <div class="qtext">${escapeHtml(q.stem || "")}</div>
+        ${q.kind === "multi" ? '<div class="hint">Select all that apply.</div>' : ""}
+        ${warningsHtml}
+        ${optionHtml}
+        ${verdictHtml}
+      </div>
+    </div>
     <div class="navrow">
       <button id="prev" ${pos === 0 ? "disabled" : ""}>← Previous</button>
       <span class="spacer"></span>
@@ -463,10 +681,22 @@ function renderReview() {
   const rejectionsJsonl = rejectionEntries.map(e => JSON.stringify(e)).join("\n");
   const fullSessionJsonl = responses.map(r => JSON.stringify(r)).join("\n");
 
+  const pct = Math.round(100 * score / sitting.length);
+  const quip = pct === 100 ? "Flawless. I shall brew something stronger to celebrate."
+    : pct >= 80 ? "Solid work. The cauldron approves."
+    : pct >= 50 ? "Half-brewed. Another pass and it will set."
+    : "The potion fizzled. Worth a re-read before the next sitting.";
+
   screens.review.innerHTML = `
-    <h1>Results</h1>
-    <div class="scorebig" style="font-size:2.2rem;font-weight:bold">${score} / ${sitting.length}</div>
-    <p class="muted">${Math.round(100 * score / sitting.length)}% ·
+    <div class="titlerow">
+      ${wizard("wiz-cheer", "wiz-lg")}
+      <div>
+        <h1>Results</h1>
+        <div class="scorebig">${score} / ${sitting.length}</div>
+        <div class="bubble" style="margin-top:10px">${quip}</div>
+      </div>
+    </div>
+    <p class="muted">${pct}% ·
       ${responses.filter(r => r.response === "reject").length} rejected ·
       ${responses.filter(r => r.response === "notice").length} flagged with a notice</p>
 
@@ -561,6 +791,22 @@ async function copyText(text, statusSel) {
   }
   $(statusSel).textContent = copied ? "Copied." : "Copy failed -- select the block above and copy manually.";
 }
+
+/* Theme: follow the viewer (prefers-color-scheme) until told otherwise, then
+   remember the choice. The Web viewer tab is dark far more often than not, so
+   an unthemed white page was the one thing that read as "not part of Obsidian". */
+(function initTheme() {
+  const saved = localStorage.getItem("quizard-theme");
+  if (saved) document.documentElement.dataset.theme = saved;
+  document.getElementById("theme-toggle").onclick = () => {
+    const dark = document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme === "dark"
+      : matchMedia("(prefers-color-scheme: dark)").matches;
+    const next = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("quizard-theme", next);
+  };
+})();
 
 init();
 </script>

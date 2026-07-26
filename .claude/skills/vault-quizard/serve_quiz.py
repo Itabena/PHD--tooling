@@ -77,7 +77,11 @@ def scan_banks(vault_root: str) -> list[dict]:
                 "question_count": None,
             }
             try:
-                with open(path, encoding="utf-8") as fh:
+                # utf-8-sig, not utf-8: a bank that ever passed through a
+                # Windows editor (or PowerShell's Set-Content) carries a BOM,
+                # which plain utf-8 rejects -- the bank then silently listed
+                # itself as unreadable. Found while fixture-testing 26/07/2026.
+                with open(path, encoding="utf-8-sig") as fh:
                     data = json.load(fh)
                 entry["source_file"] = data.get("source_file")
                 entry["question_count"] = data.get("question_count",
@@ -222,7 +226,7 @@ class QuizHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "unknown bank id; reload /banks"}, 404)
                 return
             try:
-                with open(bank["path"], encoding="utf-8") as fh:
+                with open(bank["path"], encoding="utf-8-sig") as fh:
                     self._send_json(json.load(fh))
             except (OSError, json.JSONDecodeError) as exc:
                 self._send_json({"error": f"could not read bank: {exc}"}, 500)

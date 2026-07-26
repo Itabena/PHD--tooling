@@ -64,6 +64,24 @@ def test_scan_banks_finds_banks_and_skips_hidden_dirs():
         assert os.path.samefile(found[0]["path"], bank_path)
 
 
+def test_bank_with_utf8_bom_is_still_readable():
+    # A bank that passed through a Windows editor carries a BOM; plain utf-8
+    # rejects it and the bank silently listed as unreadable (found 26/07/2026).
+    with tempfile.TemporaryDirectory() as d:
+        vault = os.path.join(d, "vault")
+        quiz_dir = os.path.join(vault, "Book", "Quizzes")
+        os.makedirs(os.path.join(vault, ".obsidian"))
+        os.makedirs(quiz_dir)
+        with open(os.path.join(quiz_dir, "Ch.quiz-bank.json"), "w",
+                  encoding="utf-8-sig") as fh:
+            json.dump(_bank_data(), fh)
+        found = serve_quiz.scan_banks(vault)
+        assert len(found) == 1
+        assert "error" not in found[0]
+        assert found[0]["question_count"] == 2
+        assert found[0]["source_file"] == SOURCE
+
+
 def test_last_attempts_reads_history_facts():
     with tempfile.TemporaryDirectory() as d:
         log = os.path.join(d, "responses.jsonl")

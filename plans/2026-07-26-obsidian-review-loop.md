@@ -34,7 +34,17 @@ The spike exposed two implementation details rather than blockers:
 - [x] Phase 4 — `SKILL.md` "Reviewing in Obsidian" section; vault notes `Using the Vault Tools.md`
   (the day-to-day loop) and `Windows and cross-machine setup.md` (plugins-by-pull, updated test
   count 129/129, don't-review-on-both-machines rule) updated with explicit authorization.
-- [ ] Phase 5 — optional quizard character and CSS, strictly after Phases 1–4. Not started;
+- [x] Phase 5 — **done 26/07/2026**, retargeted by the pivot: the character and styling landed
+  in the quiz page (`quiz-builder/index.html`) rather than the SR review modal, since the SR
+  modal is no longer the review surface. Three hand-authored SVG poses (stirring a cauldron on
+  the picker, pointing at the stem on the question screen, beaker aloft on results), inlined
+  rather than shipped as a separate asset so the page stays one self-contained document that
+  also works opened straight off disk. Obsidian-matched light/dark palette with a manual
+  toggle; correct/wrong stay green/red and now also carry ✓/✗ glyphs so the verdict never
+  depends on color alone. Verified end-to-end in Obsidian against a 2-question fixture: both
+  screens, the reason gate, the results screen, and auto-logging into the two logs.
+  A real bug fell out of that fixture run — a bank carrying a UTF-8 BOM read as unreadable;
+  bank reads now use `utf-8-sig`, with a regression test. Test count: 138/138. Not started;
   awaiting a human go/no-go (also gated on both repos being pushed).
 
 All 92 pre-existing tests pass unmodified; zero diff against every PROTECTED path was verified
