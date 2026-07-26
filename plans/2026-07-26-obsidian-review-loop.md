@@ -6,6 +6,34 @@ reasoning, Part D is the phased work.*
 
 ---
 
+## Implementation status — updated 26/07/2026
+
+**Phase 0 is complete: GO with the dual-plugin format.** The human spike was run in Obsidian on
+Windows and is recorded in `plans/2026-07-26-spike-results.md`. Spaced Repetition 1.15.4 and Quiz
+Generator 2.1.2 both parsed the same note correctly. The spike covered one multiple-choice card,
+one True/False card, and one select-all card; all three graded correctly. The hierarchical deck
+tag, LaTeX rendering, invisible `%%qz:...%%` identifiers, SR scheduling comments, and a literal
+`::` inside a multiline-card stem all worked. The temporary `_spike.cards.md` note was deleted.
+
+The spike exposed two implementation details rather than blockers:
+
+- Quiz Generator has no explicit finish/final-score control. Single-answer questions grade on
+  selection, while the select-all question uses a Submit button. This is a UI limitation only.
+- Spaced Repetition may write `<!--SR:...-->` either before or after the qid comment depending on
+  card type. The exporter merge must accept both layouts.
+
+**Remaining work:**
+
+- [ ] Immediate operational check: confirm the Obsidian Git plugin's auto-commit feature is back
+  on after the spike.
+- [ ] Phase 1 — draft the dated `Quiz Standards.md` design section; human reviews and pastes it.
+- [ ] Phase 2 — implement and test `export_srs.py`.
+- [ ] Phase 3 — implement and test `harvest_feedback.py`.
+- [ ] Phase 4 — draft/update workflow and cross-machine documentation; human approves vault prose.
+- [ ] Phase 5 — optional quizard character and CSS, strictly after Phases 1–4.
+
+---
+
 ## Handoff: who does what
 
 **Phase 0 is done by the human, before this plan is handed to an agent.** It requires installing
@@ -17,12 +45,12 @@ missing or its findings are inconclusive, **stop and ask** rather than assuming 
 
 | Phase | Owner | Notes |
 |---|---|---|
-| 0 — spike | **Human** | Prerequisite. Produces `plans/2026-07-26-spike-results.md`. |
-| 1 — design note | Agent **drafts**, human approves | Vault prose in the user's voice; AI Use Policy applies. Hand the text over rather than committing it to the vault unreviewed. |
-| 2 — `export_srs.py` | **Agent** | Well-specified, test-gated. The main build. |
-| 3 — `harvest_feedback.py` | **Agent** | Well-specified, test-gated. |
-| 4 — docs | Agent **drafts**, human approves | Same vault-prose caveat as Phase 1. |
-| 5 — character | Agent, optional | Cosmetic only, strictly last. |
+| 0 — spike | **Human** | **Complete — GO.** Results in `plans/2026-07-26-spike-results.md`. |
+| 1 — design note | Agent **drafts**, human approves | **Next.** Vault prose in the user's voice; AI Use Policy applies. Hand the text over rather than committing it to the vault unreviewed. |
+| 2 — `export_srs.py` | **Agent** | Pending. Well-specified, test-gated. The main build. |
+| 3 — `harvest_feedback.py` | **Agent** | Pending. Well-specified, test-gated. |
+| 4 — docs | Agent **drafts**, human approves | Pending. Same vault-prose caveat as Phase 1. |
+| 5 — character | Agent, optional | Optional. Cosmetic only, strictly last. |
 
 **Working constraints for the agent:** work on a **branch in `PHD--tooling`**, not `main`, and
 do **not** commit to the vault repo — it auto-commits and auto-pushes every couple of minutes, so
@@ -162,8 +190,9 @@ Python one, for a job a 150-line script does.
 **installing a plugin on one machine propagates it to the other by pull** — the cross-machine
 requirement is mostly already satisfied by existing infrastructure. `dataview`, `customjs`,
 `obsidian-latex-suite` and `mathlinks` are already installed, which matters: LaTeX in cards will
-render, and Dataview is available for a review dashboard if wanted later. Neither SR plugin nor
-Quiz Generator is installed yet; both are new installs.
+render, and Dataview is available for a review dashboard if wanted later. Neither review plugin
+was installed when this plan was written. Phase 0 installed Spaced
+Repetition 1.15.4 and Quiz Generator 2.1.2 and verified the shared format.
 
 ---
 
@@ -231,7 +260,12 @@ guaranteed merge conflict on scheduling comments. Pull before reviewing, push af
 
 Each phase is one commit. Note additions come before their code. Tests stay green throughout.
 
-### Phase 0 — Spike, before any code (GO/NO-GO)
+### Phase 0 — COMPLETE: Spike result is GO
+
+Completed by the human on 26/07/2026. The authoritative findings are in
+`plans/2026-07-26-spike-results.md`; the temporary spike note was deleted after testing. No
+fallback was required. Quiz Generator's lack of a finish/final-score control is a documented UI
+limitation, not a parser failure.
 
 Install `obsidian-spaced-repetition` and `obsidian-quiz-generator` from the community store.
 Hand-write **one** file, `Statistical Mechanics/Sources/.../Quizzes/_spike.cards.md`, containing
