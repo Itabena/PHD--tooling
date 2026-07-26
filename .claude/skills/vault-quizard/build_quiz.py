@@ -72,12 +72,13 @@ Draft format (`*.quiz-draft.md`)
     several lines until the first option.
 
     - [x] The correct option (exactly one per question).
-    - [ ] A specific claim a half-understanding reader would believe.
-    - [ ] Another believable misconception.
-    - [ ] A third.
+    - [ ] A specific claim a half-understanding reader would believe. {misconception: sign error}
+    - [ ] Another believable misconception. {misconception: dropped factor of 2}
+    - [ ] A third. {misconception: theorem-vs-analogy confusion}
 
     quote: a verbatim span copied from source_file
     location: p. 12, ch. 3
+    bloom: apply
 
     ## Q2 ...
 
@@ -85,7 +86,11 @@ Draft format (`*.quiz-draft.md`)
 checkbox syntax, so a draft still renders sanely in the vault). Everything after
 the number on the `##` line is an optional human title. `quote:` and `location:`
 are per the standard's traceability requirement; a missing one warns rather than
-fails, so the build always runs.
+fails, so the build always runs. A trailing `{misconception: ...}` tag on an
+mc/multi distractor names the specific wrong turn it represents (True/False has
+no distractors, so it's exempt); `bloom:` tags the question recall/apply/analyse.
+Both are per Quiz Standards.md, "Tightening item quality" (24/07/2026) -- missing
+either warns, same as a missing quote or location, never fails the build.
 
 Three question kinds, inferred from the options (no marker needed, though a
 `*(True/False)*` / `*(select one or more)*` marker in the stem is tolerated and
@@ -142,11 +147,21 @@ KIND_MULTI = "multi"
 
 _OPTION_RE = re.compile(r"^\s*[-*]\s*\[( |x|X)\]\s?(.*)$")
 _HEADING_RE = re.compile(r"^##\s+(.*)$")
-_META_RE = re.compile(r"^(quote|location)\s*:\s*(.*)$", re.IGNORECASE)
+_META_RE = re.compile(r"^(quote|location|bloom)\s*:\s*(.*)$", re.IGNORECASE)
 # Cosmetic markers carried over from the ITFNS bank; stripped from the stem since
 # the kind is inferred from the options, not the marker.
 _TF_MARKER_RE = re.compile(r"\s*\*?\(?\s*true\s*/\s*false\s*\)?\*?", re.I)
 _MULTI_MARKER_RE = re.compile(r"\s*\*?\(?\s*select (?:one or more|all that apply)\s*\)?\*?", re.I)
+# Trailing tag on a distractor line naming the misconception it represents --
+# see Quiz Standards.md, "Tightening item quality" (24/07/2026). Stripped from
+# the option text and carried separately, same move as the TF/multi markers.
+_MISCONCEPTION_RE = re.compile(r"\s*\{\s*misconception\s*:\s*(.*?)\s*\}\s*$", re.I)
+BLOOM_LEVELS = ("recall", "apply", "analyse")
+# Page references inside a book errors.md errata list, or inside a question's
+# own `location:` field -- "p. 91", "p.203" etc. Deliberately simple (no
+# range/section parsing): a false negative here just means the errata check
+# stays silent, which is the same "flag, don't guess" bias as its neighbors.
+_PAGE_RE = re.compile(r"\bp\.\s*(\d+)", re.I)
 
 
 @dataclass
@@ -158,6 +173,10 @@ class Question:
     kind: str = KIND_MC
     quote: Optional[str] = None
     location: Optional[str] = None
+    bloom: Optional[str] = None
+    # Parallel to `distractors`: the {misconception: ...} tag for each one, or
+    # None where the tag is missing. Always the same length as `distractors`.
+    distractor_misconceptions: list[Optional[str]] = field(default_factory=list)
     # Filled in by build(): the fully ordered option list, and the 0-based
     # positions of the correct option(s) within it.
     correct_indices: list[int] = field(default_factory=list)
@@ -250,8 +269,10 @@ def _parse_block(block: list[str]) -> Question:
     stem_lines: list[str] = []
     correct: list[str] = []
     distractors: list[str] = []
+    distractor_misconceptions: list[Optional[str]] = []
     quote: Optional[str] = None
     location: Optional[str] = None
+    bloom: Optional[str] = None
     seen_option = False
 
     for line in block[1:]:
@@ -259,10 +280,15 @@ def _parse_block(block: list[str]) -> Question:
         if opt:
             seen_option = True
             marker, body_text = opt.group(1), opt.group(2).strip()
+            mis = _MISCONCEPTION_RE.search(body_text)
+            misconception = mis.group(1).strip() or None if mis else None
+            if mis:
+                body_text = _MISCONCEPTION_RE.sub("", body_text).strip()
             if marker in ("x", "X"):
                 correct.append(body_text)
             else:
                 distractors.append(body_text)
+                distractor_misconceptions.append(misconception)
             continue
 
         m = _META_RE.match(line.strip())
@@ -270,8 +296,10 @@ def _parse_block(block: list[str]) -> Question:
             key, val = m.group(1).lower(), m.group(2).strip().strip('"“”')
             if key == "quote":
                 quote = val or None
-            else:
+            elif key == "location":
                 location = val or None
+            else:  # bloom
+                bloom = val.lower() or None
             continue
 
         # Prose before the first option is the stem; blank lines and stray text
@@ -313,6 +341,8 @@ def _parse_block(block: list[str]) -> Question:
         kind=kind,
         quote=quote,
         location=location,
+        bloom=bloom,
+        distractor_misconceptions=distractor_misconceptions,
     )
 
 
@@ -347,10 +377,17 @@ def build(
     are each balanced within their own group (mixing arities would bias the key).
     The questions are mutated in place with `correct_index` and `options` set.
 
-    Warnings come in three kinds: `length` (longest-answer backstop), `quote`
+    Warnings come in these kinds -- `length` (longest-answer backstop), `quote`
     (the source_quote check -- only run when `vault_root` is given, since it must
-    read the source file), and `traceability` (missing location). None of them
-    fail the build.
+    read the source file), `ocr-fallback` (quote verified against a tier-2
+    fallback instead of the primary extract), `traceability` (missing
+    location), `misconception` (an mc/multi distractor with no
+    `{misconception: ...}` tag), `bloom` (missing or invalid `bloom:` level),
+    `bloom-balance` (a whole-bank check, `qnum` 0, when every tagged question
+    shares one Bloom level), and `errata` (location matches a page in the
+    book's own `book errors.md`, only checked when one exists). None of them
+    fail the build -- see Quiz Standards.md, "Tightening item quality"
+    (24/07/2026), for why this stays a warning like everything else here.
     """
     rng = random.Random(seed)
 
@@ -387,6 +424,10 @@ def build(
             q.options = options
             q.correct_indices = sorted(options.index(c) for c in q.correct)
 
+    errata_pages: set[int] = set()
+    if vault_root is not None and draft.source_file:
+        errata_pages = _load_errata_pages(vault_root, draft.source_file)
+
     warnings: list[Warning] = []
     for i, q in enumerate(draft.questions, start=1):
         # The longest-answer backstop only makes sense for a single correct
@@ -411,6 +452,39 @@ def build(
 
         if not q.location:
             warnings.append(Warning(i, "traceability", "no location — cannot trace back to the page."))
+
+        if q.kind in (KIND_MC, KIND_MULTI):
+            missing = sum(1 for m in q.distractor_misconceptions if not m)
+            if missing:
+                warnings.append(Warning(i, "misconception",
+                    f"{missing} distractor(s) have no {{misconception: ...}} tag -- "
+                    f"name the specific wrong turn each one represents (sign error, "
+                    f"dropped factor, theorem-vs-analogy confusion, flipped limit/"
+                    f"inequality direction)."))
+
+        if not q.bloom:
+            warnings.append(Warning(i, "bloom",
+                "no bloom: level -- tag recall/apply/analyse so the bank doesn't "
+                "drift to all-recall."))
+        elif q.bloom not in BLOOM_LEVELS:
+            warnings.append(Warning(i, "bloom",
+                f"bloom: {q.bloom!r} is not one of {', '.join(BLOOM_LEVELS)}."))
+
+        if errata_pages and q.location:
+            hit = {p for p in _PAGE_RE.findall(q.location) if int(p) in errata_pages}
+            if hit:
+                warnings.append(Warning(i, "errata",
+                    f"location matches a known erratum in book errors.md "
+                    f"(p.{sorted(hit, key=int)[0]}) -- verify the question isn't "
+                    f"testing the misprint, not the book."))
+
+    tagged_levels = {q.bloom for q in draft.questions if q.bloom in BLOOM_LEVELS}
+    if len(draft.questions) >= 2 and len(tagged_levels) == 1:
+        (level,) = tagged_levels
+        warnings.append(Warning(0, "bloom-balance",
+            f"every tagged question in this bank is '{level}' -- balance the mix "
+            f"(recall/apply/analyse) rather than defaulting to one level."))
+
     return warnings
 
 
@@ -585,6 +659,10 @@ def render_markdown(draft: Draft, warnings: list["Warning"]) -> str:
     length_w = [w for w in warnings if w.kind == "length"]
     trace_w = [w for w in warnings if w.kind == "traceability"]
     ocr_w = [w for w in warnings if w.kind == "ocr-fallback"]
+    misconception_w = [w for w in warnings if w.kind == "misconception"]
+    bloom_w = [w for w in warnings if w.kind == "bloom"]
+    bloom_balance_w = [w for w in warnings if w.kind == "bloom-balance"]
+    errata_w = [w for w in warnings if w.kind == "errata"]
 
     def _loc(qnum: int) -> str:
         loc = draft.questions[qnum - 1].location
@@ -634,6 +712,42 @@ def render_markdown(draft: Draft, warnings: list["Warning"]) -> str:
             out.append(f"> - Q{w.qnum}: {w.message}")
         out.append("")
 
+    # Item-quality checks added 24/07/2026 (Quiz Standards.md, "Tightening
+    # item quality") -- quality/process flags like length and traceability
+    # above, not integrity flags like a quote miss.
+    if misconception_w:
+        out.append(f"> [!warning]- Distractors missing a misconception tag ({len(misconception_w)})")
+        for w in misconception_w:
+            out.append(f"> - Q{w.qnum}: {w.message}")
+        out.append("")
+
+    if bloom_w:
+        out.append(f"> [!missing]- Missing or invalid Bloom level ({len(bloom_w)})")
+        for w in bloom_w:
+            out.append(f"> - Q{w.qnum}: {w.message}")
+        out.append("")
+
+    if bloom_balance_w:
+        out.append(f"> [!warning]- Bloom-level balance ({len(bloom_balance_w)})")
+        for w in bloom_balance_w:
+            out.append(f"> - {w.message}")
+        out.append("")
+
+    # Errata gets its own callout rather than folding into the quote-match
+    # review above: it is not an integrity signal (the quote is genuinely
+    # faithful to the book) and conflating it with a quote miss would send
+    # the wrong instruction, per Quiz Standards.md's "extraction-artifact"
+    # reasoning applied to book errors instead of extraction ones.
+    if errata_w:
+        out.append(f"> [!warning]- Known-erratum locations ({len(errata_w)})")
+        out.append(
+            "> The book itself may be wrong here (see `book errors.md`) -- "
+            "the question could be faithfully testing a misprint."
+        )
+        for w in errata_w:
+            out.append(f"> - Q{w.qnum}: {w.message}{_loc(w.qnum)}")
+        out.append("")
+
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -658,7 +772,10 @@ def generate_bank(draft: Draft, warnings: list["Warning"], generated_date: Optio
     Each question carries its own warnings (a subset of `warnings` filtered to
     that question's number) so a downstream consumer can render the same
     conspicuousness the Markdown callouts give the quote-match failure, without
-    re-deriving it.
+    re-deriving it. Bank-level warnings (`qnum` 0, currently just
+    `bloom-balance`) don't belong to any one question, so they surface
+    separately at the top level rather than getting silently dropped by the
+    per-question filter.
     """
     by_qnum: dict[int, list[dict]] = {}
     for w in warnings:
@@ -676,6 +793,8 @@ def generate_bank(draft: Draft, warnings: list["Warning"], generated_date: Optio
             "source_file": draft.source_file,
             "location": q.location,
             "quote": q.quote,
+            "bloom": q.bloom,
+            "distractor_misconceptions": q.distractor_misconceptions,
             "warnings": by_qnum.get(i, []),
         })
 
@@ -684,6 +803,7 @@ def generate_bank(draft: Draft, warnings: list["Warning"], generated_date: Optio
         "generated": generated_date or _dt.date.today().isoformat(),
         "question_count": len(questions_json),
         "questions": questions_json,
+        "bank_warnings": by_qnum.get(0, []),
     }
 
 
@@ -700,22 +820,50 @@ def generate_bank(draft: Draft, warnings: list["Warning"], generated_date: Optio
 _CONTAINER_SUBFOLDER_NAMES = {"extraction", "lecture notes"}
 
 
+def _book_dir(source_file: str) -> str:
+    """The book/course folder a source_file belongs to (vault-relative).
+
+    Shared by default_quiz_dir (below) and the errata check in build() --
+    both need "the folder this chapter's book lives in," just for different
+    files inside it (Quizzes/ vs. book errors.md). posixpath throughout, per
+    default_quiz_dir's own note: vault-relative paths are always
+    forward-slash regardless of host OS.
+    """
+    parent = posixpath.dirname(source_file)
+    if posixpath.basename(parent).lower() in _CONTAINER_SUBFOLDER_NAMES:
+        parent = posixpath.dirname(parent)
+    return parent
+
+
 def default_quiz_dir(source_file: str) -> str:
     """The book/course folder's Quizzes/ subfolder for a given source_file.
 
     A heuristic, not a guarantee -- pass --out/--bank-out explicitly whenever
     this guesses wrong (e.g. a paper with no natural per-paper folder of its
-    own). Operates on the vault-relative source_file path, not an absolute
-    one -- vault-relative paths are always forward-slash (Obsidian's own
-    convention), regardless of host OS, so this uses posixpath rather than
-    os.path: os.path.join on Windows would splice in a backslash and produce
-    a mixed-separator string that no longer matches the rest of the
-    vault-relative path.
+    own).
     """
-    parent = posixpath.dirname(source_file)
-    if posixpath.basename(parent).lower() in _CONTAINER_SUBFOLDER_NAMES:
-        parent = posixpath.dirname(parent)
-    return posixpath.join(parent, "Quizzes")
+    return posixpath.join(_book_dir(source_file), "Quizzes")
+
+
+def _load_errata_pages(vault_root: str, source_file: str) -> set[int]:
+    """Page numbers listed in the book's own `book errors.md`, or an empty set.
+
+    Per Quiz Standards.md, "Tightening item quality" (24/07/2026): a narrow,
+    additive check against work already curated by hand -- most books have no
+    such file, and this deliberately does not try to verify anything itself,
+    only look up what's already been found. Page numbers are matched loosely
+    (`_PAGE_RE`, "p.NN" anywhere in the file) rather than parsed against the
+    errata note's own prose structure, which stays free-form by design (see
+    the note itself) -- a missed reference here just means the check stays
+    silent, the same "flag, don't guess" bias as everything else in this file.
+    """
+    path = os.path.join(vault_root, _book_dir(source_file), "book errors.md")
+    try:
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return set()
+    return {int(p) for p in _PAGE_RE.findall(text)}
 
 
 # --------------------------------------------------------------------------- #

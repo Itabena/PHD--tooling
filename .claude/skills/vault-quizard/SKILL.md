@@ -37,6 +37,16 @@ compression, not of the source: it either fails the verbatim check or gets
 silently reconstructed into something plausible, which is the model-transcription
 failure this whole standard exists to prevent, reintroduced one layer up.
 
+**High-collision chapters get a second source, automatically.** If a chapter's
+extract crossed the tier-2 OCR fallback threshold and has a frozen
+`<chapter>.extract.tex` sibling beside its `.extract.txt` (see `a - logistics/
+Source Note Types.md` and `Quiz Standards.md`, "Tier-2 OCR fallback for
+high-collision chapters"), `build_quiz.py` already checks a missed quote
+against it before flagging a miss — nothing to do differently when writing
+questions, just be aware a `quote` verified there ships with an `ocr-fallback`
+flag instead of a plain pass. Don't build a `.extract.tex` yourself; it's a
+frozen, hand-reviewed artifact, not something generated at quiz-build time.
+
 A quiz spanning several chapters is **assembled, not generated**: each chapter's
 questions are generated and verified independently against that chapter's own
 extract, producing a `*.quiz-bank.json` per chapter (see below). Combining
@@ -59,6 +69,20 @@ questions are written** — the build script is only a backstop:
   distractor ends up about as long as the correct answer for honest reasons. Do
   **not** pad distractors to match length — padded wrong answers read as padded
   and just teach a new tell.
+- **Name the misconception, don't just imply it.** Every mc/multi distractor
+  needs a trailing `{misconception: ...}` tag naming the specific wrong turn it
+  represents — sign error, dropped factor, mixing up a theorem with the
+  informal picture behind it, flipped limit/inequality direction. A distractor
+  you can't attach a real misconception to is a sign the option is generic
+  filler, not a believable wrong answer — rewrite it rather than tag it
+  vaguely. `build_quiz.py` warns (not fails) on a missing tag; True/False is
+  exempt, it has no distractors.
+- **Tag every question's Bloom level**: `bloom: recall`, `apply`, or `analyse`.
+  Quote-verified generation drifts toward pure recall by default — this is the
+  mechanism that catches it, not just a label. Aim for a real mix across a
+  chapter's bank rather than defaulting to whichever is fastest to write;
+  `build_quiz.py` flags a bank where every tagged question landed on the same
+  level.
 - **No absolutes in distractors** — no *always*, *never*, *every*, *impossible*.
   They are near-automatic eliminations for anyone who has taken a test.
 - **Every option must parse grammatically after the stem.** If only the correct
@@ -85,18 +109,21 @@ Stem text, which may span
 several lines until the first option.
 
 - [x] The correct option (exactly one per question).
-- [ ] A specific claim a half-understanding reader would believe.
-- [ ] Another believable misconception.
-- [ ] A third.
+- [ ] A specific claim a half-understanding reader would believe. {misconception: sign error}
+- [ ] Another believable misconception. {misconception: dropped factor of 2}
+- [ ] A third. {misconception: flipped inequality direction}
 
 quote: a verbatim span copied from source_file
 location: p. 12, ch. 3
+bloom: apply
 ```
 
 `- [x]` marks the correct option; `- [ ]` marks a distractor (Obsidian's
 checkbox syntax, so a draft still renders sanely in the vault). `quote:` and
-`location:` are the standard's traceability fields; a missing one warns rather
-than fails, so the build always runs.
+`location:` are the standard's traceability fields; the trailing
+`{misconception: ...}` tag on a distractor and the `bloom:` field are the
+24/07/2026 additions (see "Generating questions" above) — a missing one warns
+rather than fails, so the build always runs, same as `quote`/`location`.
 
 Three question kinds, inferred from the options (no marker needed, though a
 `*(True/False)*` / `*(select one or more)*` marker in the stem is tolerated and
@@ -133,6 +160,14 @@ draft (override with `--vault-root`, or set `$NOTES_PHD_VAULT`). The build:
   across A/B/C/D as the arithmetic allows over the whole quiz.
 - **Flags longest-answer bias** as a backstop (MC only) — a warning, not a
   failure; the fix is better distractors.
+- **Flags item-quality gaps** (24/07/2026): an mc/multi distractor with no
+  `{misconception: ...}` tag, a missing or invalid `bloom:` level, and — bank-
+  wide, not per-question — every tagged question landing on the same Bloom
+  level. All warnings, same idiom as everything else here.
+- **Flags a known erratum**, only when the book has its own `book errors.md`:
+  a question whose `location` names a listed page gets an `errata` warning —
+  not excluded, just surfaced, since the book itself may be what's wrong there.
+  Most books have no errata file, so this stays silent for them.
 - **Writes two durable outputs**: a human-readable `*.quiz.md` and a
   `*.quiz-bank.json` question bank. The bank is what an HTML quiz builder or a
   future multi-chapter assembler reads; the Markdown is for eyeballing the

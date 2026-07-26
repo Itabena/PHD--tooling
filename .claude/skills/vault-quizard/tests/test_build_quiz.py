@@ -442,6 +442,134 @@ def test_render_shows_ocr_fallback_callout():
 
 
 # --------------------------------------------------------------------------- #
+# Item-quality tightening (Quiz Standards.md, "Tightening item quality",
+# 24/07/2026): misconception-tagged distractors, required Bloom level plus a
+# whole-bank balance check, and an errata cross-check against book errors.md.
+# --------------------------------------------------------------------------- #
+
+def test_misconception_tag_parsed_and_stripped_from_option_text():
+    text = (
+        "## Q1\ns\n- [x] a\n"
+        "- [ ] b {misconception: sign error}\n"
+        "- [ ] c {misconception: dropped factor of 2}\n"
+    )
+    draft = bq.parse_draft(text)
+    q = draft.questions[0]
+    assert q.distractors == ["b", "c"]
+    assert q.distractor_misconceptions == ["sign error", "dropped factor of 2"]
+
+
+def test_misconception_warning_fires_for_untagged_mc_distractor():
+    text = "## Q1\ns\n- [x] a\n- [ ] b {misconception: sign error}\n- [ ] c\n"
+    draft = bq.parse_draft(text)
+    warnings = bq.build(draft, seed=0)
+    mis_w = _kinds(warnings, "misconception")
+    assert len(mis_w) == 1
+    assert "1 distractor(s)" in mis_w[0].message
+
+
+def test_misconception_exempt_for_true_false():
+    text = "## Q1\ns\n- [x] True\n- [ ] False\n"
+    draft = bq.parse_draft(text)
+    assert _kinds(bq.build(draft, seed=0), "misconception") == []
+
+
+def test_bloom_field_parsed():
+    text = "## Q1\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: apply\n"
+    draft = bq.parse_draft(text)
+    assert draft.questions[0].bloom == "apply"
+
+
+def test_bloom_warning_fires_when_missing():
+    text = "## Q1\ns\n- [x] a\n- [ ] b {misconception: m}\n"
+    draft = bq.parse_draft(text)
+    bloom_w = _kinds(bq.build(draft, seed=0), "bloom")
+    assert len(bloom_w) == 1
+    assert "no bloom" in bloom_w[0].message
+
+
+def test_bloom_warning_fires_when_invalid_value():
+    text = "## Q1\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: remember\n"
+    draft = bq.parse_draft(text)
+    bloom_w = _kinds(bq.build(draft, seed=0), "bloom")
+    assert len(bloom_w) == 1
+    assert "'remember'" in bloom_w[0].message
+
+
+def test_bloom_balance_warning_fires_when_all_same_level():
+    text = (
+        "## Q1\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: recall\n"
+        "## Q2\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: recall\n"
+    )
+    draft = bq.parse_draft(text)
+    warnings = bq.build(draft, seed=0)
+    balance_w = _kinds(warnings, "bloom-balance")
+    assert len(balance_w) == 1
+    assert balance_w[0].qnum == 0
+    assert "recall" in balance_w[0].message
+
+
+def test_bloom_balance_quiet_when_levels_mixed():
+    text = (
+        "## Q1\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: recall\n"
+        "## Q2\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: apply\n"
+    )
+    draft = bq.parse_draft(text)
+    assert _kinds(bq.build(draft, seed=0), "bloom-balance") == []
+
+
+def test_errata_warning_fires_for_known_erratum_page():
+    # fixtures/vault/Notes/book errors.md lists p.1 as a known erratum.
+    text = (
+        "---\nsource_file: Notes/fixture-chapter.extract.txt\n---\n"
+        "## Q1\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: recall\n"
+        "quote: The energy is E = mc^2 and the classic result holds.\n"
+        "location: p.1\n"
+    )
+    draft = bq.parse_draft(text)
+    errata_w = _kinds(bq.build(draft, seed=0, vault_root=VAULT), "errata")
+    assert len(errata_w) == 1
+    assert "p.1" in errata_w[0].message
+
+
+def test_errata_silent_for_page_not_in_errors_file():
+    text = (
+        "---\nsource_file: Notes/fixture-chapter.extract.txt\n---\n"
+        "## Q1\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: recall\n"
+        "quote: The energy is E = mc^2 and the classic result holds.\n"
+        "location: p.5\n"
+    )
+    draft = bq.parse_draft(text)
+    assert _kinds(bq.build(draft, seed=0, vault_root=VAULT), "errata") == []
+
+
+def test_errata_silent_without_errors_file():
+    # Notes/sample.md's book_dir ("Notes") does have a book errors.md in this
+    # fixture vault (p.1, p.9) -- use a source_file whose book_dir doesn't,
+    # to prove the check stays silent rather than erroring when none exists.
+    text = (
+        "---\nsource_file: Elsewhere/chapter.extract.txt\n---\n"
+        "## Q1\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: recall\n"
+        "location: p.1\n"
+    )
+    draft = bq.parse_draft(text)
+    assert _kinds(bq.build(draft, seed=0, vault_root=VAULT), "errata") == []
+
+
+def test_render_shows_new_item_quality_callouts():
+    text = (
+        "## Q1\ns\n- [x] a\n- [ ] b\n- [ ] c\nlocation: p.1\n"
+        "## Q2\ns\n- [x] a\n- [ ] b {misconception: m}\nbloom: recall\nlocation: p.2\n"
+    )
+    draft = bq.parse_draft(text)
+    warnings = bq.build(draft, seed=0)
+    md = bq.render_markdown(draft, warnings)
+    assert "Distractors missing a misconception tag" in md
+    assert "Missing or invalid Bloom level" in md
+    assert "Bloom-level balance" in md
+
+
+# --------------------------------------------------------------------------- #
 # ITFNS regression: regenerate a real quiz and diff against a committed golden.
 # Toy fixtures are too clean to catch anything; this one exercises the parser on
 # real course content (unicode math, multi-line stems, length-matched options)
@@ -523,8 +651,12 @@ def test_generate_bank_options_and_correct_indices_match_built_draft():
 
 def test_generate_bank_attaches_warnings_to_the_right_question():
     text = (
-        "## Q1\ns\n- [x] a\n- [ ] b\n- [ ] c\n"  # no location -> traceability warning
-        "## Q2\ns\n- [x] a\n- [ ] b\n- [ ] c\n\nlocation: x\n"  # clean
+        "## Q1\ns\n"  # no location -> traceability warning; otherwise clean
+        "- [x] a\n- [ ] b {misconception: m1}\n- [ ] c {misconception: m2}\n"
+        "bloom: recall\n"
+        "## Q2\ns\n"  # fully clean
+        "- [x] a\n- [ ] b {misconception: m3}\n- [ ] c {misconception: m4}\n"
+        "\nlocation: x\nbloom: apply\n"
     )
     draft = bq.parse_draft(text)
     warnings = bq.build(draft, seed=0)

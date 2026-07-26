@@ -1,6 +1,6 @@
 ---
 source_file: Phd courses/Information theory for natural scientists/Quizzes/ITFNS Practice Quiz 3 - Questions.md
-generated: 2026-07-21
+generated: 2026-07-26
 ---
 
 # Quiz — Phd courses/Information theory for natural scientists/Quizzes/ITFNS Practice Quiz 3 - Questions.md
@@ -124,3 +124,33 @@ Which statements about channel capacity are correct?
 > 13. **False** — ITFNS Ch. 2
 > 14. **False** — ITFNS Ch. 2
 > 15. **A and B** — ITFNS Ch. 2
+
+> [!warning]- Distractors missing a misconception tag (11)
+> - Q1: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q2: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q3: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q4: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q5: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q6: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q7: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q8: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q9: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q10: 2 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+> - Q15: 1 distractor(s) have no {misconception: ...} tag -- name the specific wrong turn each one represents (sign error, dropped factor, theorem-vs-analogy confusion, flipped limit/inequality direction).
+
+> [!missing]- Missing or invalid Bloom level (15)
+> - Q1: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q2: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q3: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q4: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q5: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q6: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q7: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q8: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q9: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q10: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q11: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q12: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q13: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q14: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
+> - Q15: no bloom: level -- tag recall/apply/analyse so the bank doesn't drift to all-recall.
