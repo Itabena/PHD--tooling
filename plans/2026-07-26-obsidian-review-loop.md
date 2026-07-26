@@ -47,9 +47,38 @@ last-attempt history, per-question feedback, final score, sessions auto-appended
 logs through `reject.py`'s validation. The SR/Quiz Generator plugin loop (Phases 1–4 above) is
 **dormant, not removed**: code, tests, and cards format stay green and unchanged; the plugins
 are the user's to uninstall. Recorded in `Quiz Standards.md` -> "Pivot, same day". Phase 5's
-character/CSS idea now naturally targets the quiz page, not the SR modal. Test count: 135/135
+character/CSS idea now naturally targets the quiz page, not the SR modal. Test count: 137/137
 across seven suites (the `--open obsidian` launch flag added one more after the first real
-button press showed the Web Viewer address bar treating localhost URLs as search queries).
+button press showed the Web Viewer address bar treating localhost URLs as search queries; the
+exclusive-port-bind and `--open-command` fixes added two more, which an earlier draft of this
+line and of `Windows and cross-machine setup.md` both missed — they said 135).
+
+**Mac brought up on the branch (26/07/2026, later still): 140/140.** The Windows-built branch was
+checked out on the Mac and verified there. Findings, none of which required touching a PROTECTED
+path:
+
+- `obsidian://web-open` is **unrecognized on the macOS build too**, exactly as on Windows, so
+  `--open obsidian` is dead on both platforms and the Web-viewer-homepage + Advanced URI route is
+  the only way in. The `--open-command` / `--open-vault` pair works on macOS.
+- `webbrowser.open()` *does* dispatch `obsidian://` on macOS, but only by looking up the default
+  **browser** and asking it to `open location` a non-http scheme — measured with Firefox as
+  default, it fired correctly yet activated Firefox and took focus off the vault window, and it
+  relies on the browser choosing to forward an unknown scheme. Replaced on darwin by
+  `subprocess.run(["open", ...])` (LaunchServices, argv form so no shell ever sees the `&`), with
+  a webbrowser fallback if `open` fails. Three new tests in `tests/test_serve_quiz.py`; the
+  Windows and Linux branches of `_launch` are untouched. Verified after the change: Obsidian ends
+  up frontmost, not Firefox.
+- The Web viewer tab opened but landed on `about:blank`: the git-tracked
+  `.obsidian/webviewer.json` homepage was `" http://127.0.0.1:8765/"` with a **leading space**.
+  Obsidian's own check is `.homepage||"about:blank"`, so the space makes the value truthy and it
+  is passed to navigation rather than defaulting — the tab fails silently. Fixed in the GUI.
+  Committed from Windows, so it was latent on both machines.
+- The `pdftools` micromamba env **did not exist on the Mac**. All seven suites are stdlib-only, so
+  they run under a bare `python3`, but the documented `micromamba run -n pdftools` invocation
+  cannot be used until the env is installed; extraction genuinely needs it.
+- Per-OS command text belongs in the existing Shell Commands command's **Environments** variant,
+  not a second command: Commander's ribbon pin is git-synced and keyed to a command id, so a
+  duplicate would leave one machine's button pointing at the wrong entry.
 
 ---
 
