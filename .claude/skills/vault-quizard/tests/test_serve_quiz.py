@@ -156,6 +156,28 @@ class _LiveServer:
             return e.code, json.loads(e.read().decode("utf-8"))
 
 
+def test_second_server_on_same_port_raises_instead_of_shadow_binding():
+    # Regression for the 54-zombie-servers incident (26/07/2026): on Windows,
+    # SO_REUSEADDR let every new instance bind an already-served port, so the
+    # port-busy branch never ran. A second bind must raise OSError.
+    with tempfile.TemporaryDirectory() as d:
+        vault, _ = _make_vault(d)
+        s1 = serve_quiz.make_server(vault, 0, os.path.join(d, "r.jsonl"),
+                                    os.path.join(d, "j.jsonl"))
+        port = s1.server_address[1]
+        try:
+            try:
+                s2 = serve_quiz.make_server(vault, port, os.path.join(d, "r.jsonl"),
+                                            os.path.join(d, "j.jsonl"))
+            except OSError:
+                pass
+            else:
+                s2.server_close()
+                raise AssertionError("second bind on a live port did not raise")
+        finally:
+            s1.server_close()
+
+
 def test_open_target_builds_the_right_launch_uri():
     # 'obsidian' must go through obsidian://web-open (the Web Viewer address
     # bar treats a bare localhost URL as a search query), fully URL-encoded.
@@ -163,6 +185,15 @@ def test_open_target_builds_the_right_launch_uri():
     assert serve_quiz.open_target("browser", 8765) == "http://127.0.0.1:8765/"
     assert serve_quiz.open_target("obsidian", 8765) == \
         "obsidian://web-open?url=http%3A%2F%2F127.0.0.1%3A8765%2F"
+
+
+def test_advanced_uri_target_builds_the_command_uri_without_shell_hazards():
+    # Regression for the cmd.exe '&'-split (26/07/2026): the URI is assembled
+    # in-process from separate flags, so the shell line never carries a '&'.
+    assert serve_quiz.advanced_uri_target("webviewer:open", "Notes_phd") == \
+        "obsidian://advanced-uri?vault=Notes_phd&commandid=webviewer%3Aopen"
+    assert serve_quiz.advanced_uri_target("webviewer:open") == \
+        "obsidian://advanced-uri?commandid=webviewer%3Aopen"
 
 
 def test_http_round_trip():

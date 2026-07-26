@@ -250,6 +250,18 @@ class QuizHandler(BaseHTTPRequestHandler):
         pass
 
 
+class _ExclusiveThreadingHTTPServer(ThreadingHTTPServer):
+    # On Windows, the http.server default of SO_REUSEADDR lets ANY number of
+    # processes "successfully" bind the same port -- the port-busy detection
+    # in main() never fires, and every button press silently leaks another
+    # forever-running server (observed in the wild on 26/07/2026: 54 of them
+    # listening on 8765 at once). Windows therefore gets an exclusive bind;
+    # POSIX keeps the default, where SO_REUSEADDR only relaxes TIME_WAIT and
+    # a second live listener still fails, which is exactly the behavior the
+    # busy branch relies on.
+    allow_reuse_address = os.name != "nt"
+
+
 def make_server(vault_root: str, port: int, responses_log: str,
                 rejections_log: str) -> ThreadingHTTPServer:
     handler = type("BoundQuizHandler", (QuizHandler,), {
@@ -258,7 +270,24 @@ def make_server(vault_root: str, port: int, responses_log: str,
         "rejections_log": rejections_log,
         "banks_cache": [],
     })
-    return ThreadingHTTPServer(("127.0.0.1", port), handler)
+    return _ExclusiveThreadingHTTPServer(("127.0.0.1", port), handler)
+
+
+def advanced_uri_target(command_id: str, vault: Optional[str] = None) -> str:
+    """Build an obsidian://advanced-uri that runs one Obsidian command.
+
+    Exists so the Shell Commands line never contains a literal '&': cmd.exe
+    treats '&' as a command separator even inside a quoted argument as Shell
+    Commands passes it (observed 26/07/2026 -- everything after the '&' became
+    a second command, ''commandid' is not recognized...', and the URI fired
+    with no commandid at all). Passing the pieces as separate flags and
+    assembling the URI here sidesteps shell quoting entirely.
+    """
+    params = {}
+    if vault:
+        params["vault"] = vault
+    params["commandid"] = command_id
+    return "obsidian://advanced-uri?" + urllib.parse.urlencode(params)
 
 
 def open_target(mode: str, port: int) -> Optional[str]:
@@ -299,9 +328,16 @@ def main(argv: Optional[list[str]] = None) -> int:
                              "'browser' = default browser")
     parser.add_argument("--open-uri", default=None,
                         help="launch this exact URI instead of --open's built-ins once the "
-                             "server is up -- e.g. an obsidian://advanced-uri?commandid=... "
-                             "that runs 'Web viewer: Open web viewer' on a build where "
-                             "web-open is unrecognized and the viewer homepage is the quiz")
+                             "server is up. CAUTION: cmd.exe splits on '&' even inside "
+                             "quotes as Shell Commands passes them -- for Advanced URI "
+                             "prefer --open-command, which needs no '&' on the line")
+    parser.add_argument("--open-command", default=None,
+                        help="run this Obsidian command id via obsidian://advanced-uri once "
+                             "the server is up, e.g. \"webviewer:open\" -- the URI is built "
+                             "here so the shell never sees an '&'")
+    parser.add_argument("--open-vault", default=None,
+                        help="vault name for --open-command's Advanced URI (optional; "
+                             "omitted = Advanced URI's default vault)")
     args = parser.parse_args(argv)
 
     vault_root = resolve_vault_root(args.vault_root, os.getcwd())
@@ -313,7 +349,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     responses_log = args.responses_log or RESPONSES_LOG
     rejections_log = args.rejections_log or reject.DEFAULT_LOG
 
-    target = args.open_uri or open_target(args.open, args.port)
+    if args.open_uri:
+        target = args.open_uri
+    elif args.open_command:
+        target = advanced_uri_target(args.open_command, args.open_vault)
+    else:
+        target = open_target(args.open, args.port)
 
     try:
         server = make_server(vault_root, args.port, responses_log, rejections_log)
