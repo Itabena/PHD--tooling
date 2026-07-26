@@ -41,6 +41,7 @@ import datetime as _dt
 import json
 import os
 import socket
+import subprocess
 import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -306,9 +307,41 @@ def open_target(mode: str, port: int) -> Optional[str]:
     return None
 
 
+def _launch_darwin(target: str) -> None:
+    """Hand the target to LaunchServices via `open`, not to a browser.
+
+    webbrowser.open() does reach Obsidian on macOS, so this is a robustness
+    fix rather than a repair of something broken. The reason to bypass it:
+    for any scheme that is not http/https, webbrowser looks up the default
+    *browser* and runs `tell application "<Browser>" ... open location
+    "<uri>"`. Measured on this machine 26/07/2026 (default browser Firefox):
+    the obsidian://advanced-uri did fire and the Web Viewer tab did open --
+    but Firefox was activated on the way, so focus leaves the vault window,
+    which is most of the point of a button that keeps the loop inside
+    Obsidian. It also assumes the default browser chooses to forward an
+    unknown scheme rather than refuse or prompt, which no browser promises.
+
+    `open` goes straight to LaunchServices, which is what actually owns the
+    obsidian:// registration. The argv-list form means no shell ever parses
+    the URI, so the cmd.exe '&'-split that advanced_uri_target() exists to
+    avoid cannot reappear on this path either.
+    """
+    try:
+        subprocess.run(["open", target], check=True,
+                       capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        # Never leave the button silently dead: fall back to the old path.
+        print(f"`open` failed for {target} ({exc}) -- falling back to webbrowser",
+              file=sys.stderr)
+        import webbrowser
+        webbrowser.open(target)
+
+
 def _launch(target: str) -> None:
     if os.name == "nt":
         os.startfile(target)  # handles obsidian:// and http:// alike on Windows
+    elif sys.platform == "darwin":
+        _launch_darwin(target)
     else:
         import webbrowser
         webbrowser.open(target)

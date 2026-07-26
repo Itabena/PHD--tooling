@@ -196,6 +196,90 @@ def test_advanced_uri_target_builds_the_command_uri_without_shell_hazards():
         "obsidian://advanced-uri?commandid=webviewer%3Aopen"
 
 
+class _FakeRun:
+    """Records subprocess.run calls instead of launching anything."""
+
+    def __init__(self, exc=None):
+        self.calls = []
+        self.exc = exc
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append((argv, kwargs))
+        if self.exc is not None:
+            raise self.exc
+        return None
+
+
+def test_darwin_launch_goes_through_open_argv_not_a_browser():
+    # macOS: webbrowser.open() would route a non-http scheme via the default
+    # *browser* (measured 26/07/2026: it worked, but activated Firefox and
+    # took focus off the vault window). `open` hands it to LaunchServices.
+    fake = _FakeRun()
+    real = serve_quiz.subprocess.run
+    serve_quiz.subprocess.run = fake
+    try:
+        serve_quiz._launch_darwin(
+            serve_quiz.advanced_uri_target("webviewer:open", "Notes_phd"))
+    finally:
+        serve_quiz.subprocess.run = real
+
+    assert len(fake.calls) == 1
+    argv, kwargs = fake.calls[0]
+    assert argv[0] == "open"
+    assert argv[1] == "obsidian://advanced-uri?vault=Notes_phd&commandid=webviewer%3Aopen"
+    # The '&' hazard is present in the URI, and argv form means nothing splits it.
+    assert "&" in argv[1]
+    assert kwargs.get("shell") in (None, False)
+    assert isinstance(argv, list)
+
+
+def test_darwin_launch_falls_back_to_webbrowser_when_open_fails():
+    # A dead `open` must not leave the button silently doing nothing.
+    fake = _FakeRun(exc=OSError("boom"))
+    opened = []
+    import webbrowser
+    real_run, real_open = serve_quiz.subprocess.run, webbrowser.open
+    serve_quiz.subprocess.run = fake
+    webbrowser.open = lambda url, *a, **k: opened.append(url) or True
+    try:
+        serve_quiz._launch_darwin("obsidian://advanced-uri?commandid=webviewer%3Aopen")
+    finally:
+        serve_quiz.subprocess.run = real_run
+        webbrowser.open = real_open
+
+    assert len(fake.calls) == 1
+    assert opened == ["obsidian://advanced-uri?commandid=webviewer%3Aopen"]
+
+
+def test_launch_dispatches_per_platform():
+    routed = []
+    real_darwin = serve_quiz._launch_darwin
+    serve_quiz._launch_darwin = lambda t: routed.append(("darwin", t))
+    real_platform, real_osname = sys.platform, os.name
+    try:
+        # Only the darwin branch is new; nt must still reach os.startfile and
+        # everything else must still reach webbrowser.
+        sys.platform = "darwin"
+        os.name = "posix"
+        serve_quiz._launch("obsidian://x")
+        assert routed == [("darwin", "obsidian://x")]
+
+        import webbrowser
+        opened = []
+        real_open = webbrowser.open
+        webbrowser.open = lambda url, *a, **k: opened.append(url) or True
+        try:
+            sys.platform = "linux"
+            serve_quiz._launch("http://127.0.0.1:8765/")
+        finally:
+            webbrowser.open = real_open
+        assert opened == ["http://127.0.0.1:8765/"]
+        assert routed == [("darwin", "obsidian://x")]  # unchanged
+    finally:
+        sys.platform, os.name = real_platform, real_osname
+        serve_quiz._launch_darwin = real_darwin
+
+
 def test_http_round_trip():
     with tempfile.TemporaryDirectory() as d:
         vault, _ = _make_vault(d)
