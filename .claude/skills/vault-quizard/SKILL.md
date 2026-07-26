@@ -272,6 +272,71 @@ are not forced into the four-reason taxonomy; they still get captured (see the
 builder's export format) in `logs/responses.jsonl` as the fuller raw session
 trail, kept as evidence rather than fed to generation.
 
+## Reviewing in Obsidian (added 26/07/2026)
+
+The quiz is a one-shot instrument; the spaced-review loop is the second read.
+Governed by `Quiz Standards.md` -> "Reviewing in Obsidian: spaced repetition
+over the same verified questions" (26/07/2026); the format was verified by the
+human-run spike in `plans/2026-07-26-spike-results.md`. Two scripts, both
+strictly downstream of the existing pipeline — neither ever generates,
+rephrases, or completes a question.
+
+**Export** — turn a chapter's verified bank into a dual-format cards note that
+the Spaced Repetition plugin schedules and Quiz Generator can run
+interactively:
+
+```
+python3 export_srs.py path/to/Chapter N.quiz-bank.json [--dry-run] [--include-flagged]
+```
+
+Writes `<Chapter>.cards.md` into the same `Quizzes/` folder as the bank
+(same `default_quiz_dir` derivation). Every card carries an invisible
+`%%qz:<qid>%%` ID — sha1 of `source_file` + normalized stem, so improving a
+distractor keeps a card's review history and rewriting a stem is honestly a
+new card. **Regeneration is a merge, not a write**: the plugin's
+`<!--SR:...-->` scheduling comments and any feedback markers are preserved
+and re-attached by qid (both comment orderings the spike observed are
+recognized). A qid that vanishes is reported loudly, never silently dropped.
+
+The export gate is stricter than the quiz's: questions with unresolved
+`quote` warnings or an `errata` flag are **excluded by default** (a wrong
+fact on a spaced schedule is drilled in for months; a known misprint is
+worse) — `--include-flagged` is the escape hatch after hand-adjudication.
+`ocr-fallback` questions export normally; they are genuinely verified. One
+structural refusal: a True/False stem containing `::` cannot become an
+inline card and is skipped with a report.
+
+**Criticize while reviewing** — neither plugin captures feedback, so it is
+typed straight into the cards note under the card, as an invisible comment:
+
+```
+%%qz reject:extraction-artifact the exponent lost its minus sign%%
+%%qz notice: awkward phrasing but the question still works%%
+%%qz accept%%
+```
+
+No qid needed — the harvester resolves the card it sits under. `reject:`
+takes exactly the four standard reasons.
+
+**Harvest** — carry the markers into the existing logs:
+
+```
+python3 harvest_feedback.py path/to/Chapter N.cards.md
+```
+
+`reject:` markers land in `logs/rejections.jsonl` (validated through
+`reject.py`'s own `make_entry`), `accept`/`notice` in `logs/responses.jsonl`,
+same schemas the HTML builder writes. Idempotent by content — re-running
+logs nothing new; the vault note is **never rewritten** to mark feedback
+consumed, so markers stay visible beside the card they criticized. Unknown
+verbs, invalid reasons, and orphan markers are reported to stderr and
+skipped, never guessed at.
+
+**The loop closes exactly where it always did**: `distill_rejections.py`
+still runs at the start of every generation session, and harvested feedback
+reaches generation only through `rejection-patterns.md` — no new taxonomy,
+no second log, nothing fed to generation raw.
+
 ## Files
 
 - `build_quiz.py` — draft → `*.quiz.md` (human-readable) + `*.quiz-bank.json`
@@ -280,6 +345,11 @@ trail, kept as evidence rather than fed to generation.
 - `reject.py` — append a validated rejection (one of four reasons) to `logs/rejections.jsonl`
 - `distill_rejections.py` — mechanical aggregation pass over the rejection log;
   run at the start of every generation session, before reading `rejection-patterns.md`
+- `export_srs.py` — `*.quiz-bank.json` → `<Chapter>.cards.md` dual-format SR/Quiz
+  Generator cards in the same `Quizzes/` folder; stable qids, merge-preserving
+  regeneration, stricter export gate, `--dry-run`
+- `harvest_feedback.py` — scan exported `*.cards.md` for `%%qz ...%%` feedback
+  markers and append to the two logs below; idempotent, never rewrites the note
 - `vaultutil.py` — shared helpers (vault-root discovery, whitespace normalization)
 - `rejection-patterns.md` — distilled failure modes, three sections (integrity /
   quality / extraction); read this before generating, after refreshing it
