@@ -163,6 +163,8 @@ let banks = [];      // [{name, data}]
 let sitting = [];     // flattened questions with bank provenance
 let pos = 0;
 let responses = [];   // accumulated feedback entries for this whole session
+let serverMode = false; // true when serve_quiz.py answers /banks -- picker + auto-log
+let serverBanks = [];   // /banks payload in server mode
 
 function renderLoad() {
   screens.load.innerHTML = `
@@ -210,6 +212,59 @@ function renderBankList() {
     btn.onclick = () => { banks.splice(Number(btn.dataset.idx), 1); renderBankList(); };
   });
   $("#start-button").disabled = banks.length === 0;
+}
+
+/* Server mode (serve_quiz.py) -- the in-Obsidian quizard button experience.
+ * Same page, one extra power: banks are listed from the vault (no file
+ * dialog), each with its last-attempt history -- displayed facts from
+ * responses.jsonl, not a scheduler; deciding what is due stays yours -- and
+ * the finished session is POSTed straight into the logs. Without the server
+ * everything above keeps working unchanged. */
+function renderServerLoad() {
+  const rows = serverBanks.map(b => {
+    const hist = b.history
+      ? `last taken ${b.history.last_taken} · scored ${b.history.last_score_pct}%`
+      : "never taken";
+    return `
+      <label class="bankline" style="cursor:pointer">
+        <span><input type="checkbox" data-bank="${b.id}" style="margin-right:9px">
+          <strong>${escapeHtml(b.name)}</strong> -- ${b.question_count ?? "?"} question(s)
+          <span class="muted">(${escapeHtml(b.rel_path)})</span></span>
+        <span class="muted">${hist}</span>
+      </label>`;
+  }).join("");
+  screens.load.innerHTML = `
+    <h1>vault-quizard</h1>
+    <p class="intro muted">Pick the chapter bank(s) to be quizzed on. Several at once assembles
+      one sitting; nothing is regenerated or re-verified here. History is your own log --
+      what is due is your call.</p>
+    <div id="bank-list">${rows || '<p class="muted">No *.quiz-bank.json found in the vault -- generate a quiz first.</p>'}</div>
+    <div class="toggles" style="margin:16px 0">
+      <label><input type="checkbox" id="shuffle-questions" checked> Shuffle question order across the sitting</label>
+    </div>
+    <button class="primary" id="start-button" disabled>Start quiz</button>
+  `;
+  const boxes = [...screens.load.querySelectorAll("[data-bank]")];
+  const sync = () => { $("#start-button").disabled = !boxes.some(b => b.checked); };
+  boxes.forEach(b => b.addEventListener("change", sync));
+  $("#start-button").onclick = async () => {
+    const chosen = boxes.filter(b => b.checked).map(b => Number(b.dataset.bank));
+    banks = [];
+    for (const id of chosen) {
+      try {
+        const res = await fetch(`/bank?id=${id}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!Array.isArray(data.questions)) throw new Error("no 'questions' array");
+        banks.push({ name: serverBanks[id].name, data });
+      } catch (err) {
+        alert(`Could not load bank ${serverBanks[id]?.name ?? id}: ${err.message}`);
+        return;
+      }
+    }
+    startQuiz();
+  };
+  show("load");
 }
 
 function startQuiz() {
@@ -415,6 +470,11 @@ function renderReview() {
       ${responses.filter(r => r.response === "reject").length} rejected ·
       ${responses.filter(r => r.response === "notice").length} flagged with a notice</p>
 
+    <div id="autolog-status" class="exportbox" ${serverMode ? "" : "hidden"}>
+      <strong>Logging…</strong> <span class="muted">writing this session into the quizard logs.</span>
+    </div>
+
+    <div id="manual-blocks" ${serverMode ? "hidden" : ""}>
     <h2>Rejections -- append to phd-tooling/.claude/skills/vault-quizard/logs/rejections.jsonl</h2>
     <p class="muted">Schema-compatible with reject.py; distill_rejections.py reads this file.</p>
     <div class="exportbox">
@@ -431,6 +491,8 @@ function renderReview() {
       <pre class="log">${escapeHtml(fullSessionJsonl)}</pre>
     </div>
 
+    </div>
+
     <div class="navrow">
       <button id="review-questions">Review questions</button>
       <span class="spacer"></span>
@@ -440,8 +502,46 @@ function renderReview() {
   $("#copy-rejections").onclick = () => copyText(rejectionsJsonl, "#copy-status-1");
   $("#copy-full").onclick = () => copyText(fullSessionJsonl, "#copy-status-2");
   $("#review-questions").onclick = () => { pos = 0; show("quiz"); renderQuestion(); };
-  $("#new-sitting").onclick = () => { banks = []; renderLoad(); };
+  $("#new-sitting").onclick = () => { banks = []; serverMode ? init() : renderLoad(); };
   show("review");
+  if (serverMode) postSession();
+}
+
+async function postSession() {
+  const status = $("#autolog-status");
+  try {
+    const res = await fetch("/log", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ responses }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    status.innerHTML = `<strong style="color:var(--good)">✓ Logged.</strong>
+      <span class="muted">${data.responses_logged} response(s) and ${data.rejections_logged}
+      rejection(s) written to the quizard logs -- nothing to copy.</span>`;
+  } catch (err) {
+    // The batch is all-or-nothing on the server, so a failure here means
+    // nothing was written: fall back to the manual copy-paste blocks.
+    status.innerHTML = `<strong style="color:var(--bad)">Auto-log failed:</strong>
+      <span class="muted">${escapeHtml(err.message)} -- use the copy blocks below instead.</span>`;
+    $("#manual-blocks").hidden = false;
+  }
+}
+
+/* Boot: server mode if serve_quiz.py answers, otherwise the file-picker page
+ * exactly as before (file:// use keeps working with zero server anywhere). */
+async function init() {
+  try {
+    const res = await fetch("/banks");
+    if (!res.ok) throw new Error();
+    serverBanks = (await res.json()).banks || [];
+    serverMode = true;
+    renderServerLoad();
+  } catch (_) {
+    serverMode = false;
+    renderLoad();
+  }
 }
 
 async function copyText(text, statusSel) {
@@ -462,7 +562,7 @@ async function copyText(text, statusSel) {
   $(statusSel).textContent = copied ? "Copied." : "Copy failed -- select the block above and copy manually.";
 }
 
-renderLoad();
+init();
 </script>
 </body>
 </html>

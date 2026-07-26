@@ -272,7 +272,33 @@ are not forced into the four-reason taxonomy; they still get captured (see the
 builder's export format) in `logs/responses.jsonl` as the fuller raw session
 trail, kept as evidence rather than fed to generation.
 
-## Reviewing in Obsidian (added 26/07/2026)
+## The quizard button (added 26/07/2026, supersedes the plugin loop below for daily use)
+
+Per `Quiz Standards.md` -> "Pivot, same day (26/07/2026, later)": the one
+review surface is the HTML quiz builder, served locally and opened from an
+Obsidian button. `serve_quiz.py` (stdlib only, same frozen toolchain) serves
+`quiz-builder/index.html` on 127.0.0.1, lists every `*.quiz-bank.json` in the
+vault with last-attempt history (facts from `logs/responses.jsonl`, not a
+scheduler — what is due stays a human judgment), and receives the finished
+session straight into the two logs through `reject.py`'s own validation.
+All-or-nothing: one invalid entry rejects the whole batch and the page falls
+back to its copy-paste blocks. Start it with:
+
+```
+micromamba run -n pdftools python serve_quiz.py --vault-root <vault>
+```
+
+then open `http://127.0.0.1:8765/` — via the Obsidian Shell Commands button +
+Web Viewer tab in normal use (see `Windows and cross-machine setup.md`), or
+any browser. Without the server, `index.html` still works exactly as before
+(file picker, copy-paste export): the upgrade degrades to the old behavior.
+
+## Reviewing in Obsidian — SR-plugin mode (added 26/07/2026; **dormant** since the same-day pivot)
+
+Kept working and tested, but not the daily path: the SR plugin's scheduled
+review was dropped in favor of the quizard button above (one interface, no
+plugin pair). Everything below still runs and its tests stay green — this is
+the design to return to if real spaced scheduling is ever missed.
 
 The quiz is a one-shot instrument; the spaced-review loop is the second read.
 Governed by `Quiz Standards.md` -> "Reviewing in Obsidian: spaced repetition
@@ -345,6 +371,9 @@ no second log, nothing fed to generation raw.
 - `reject.py` — append a validated rejection (one of four reasons) to `logs/rejections.jsonl`
 - `distill_rejections.py` — mechanical aggregation pass over the rejection log;
   run at the start of every generation session, before reading `rejection-patterns.md`
+- `serve_quiz.py` — local helper behind the in-Obsidian quizard button: serves the
+  builder page, lists banks with last-attempt history, appends finished sessions
+  to both logs (validated, all-or-nothing); 127.0.0.1 only, stdlib only
 - `export_srs.py` — `*.quiz-bank.json` → `<Chapter>.cards.md` dual-format SR/Quiz
   Generator cards in the same `Quizzes/` folder; stable qids, merge-preserving
   regeneration, stricter export gate, `--dry-run`

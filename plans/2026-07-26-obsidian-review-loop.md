@@ -40,6 +40,16 @@ The spike exposed two implementation details rather than blockers:
 All 92 pre-existing tests pass unmodified; zero diff against every PROTECTED path was verified
 against the branch point. Neither repo has been pushed (not yet authorized).
 
+**Same-day pivot (26/07/2026, after Phases 1–4 landed):** on the user's direction, the daily
+review surface became the HTML quiz builder served locally (`serve_quiz.py`, stdlib only) and
+opened from an Obsidian Shell Commands button in a Web Viewer tab — chapter picker with
+last-attempt history, per-question feedback, final score, sessions auto-appended to the two
+logs through `reject.py`'s validation. The SR/Quiz Generator plugin loop (Phases 1–4 above) is
+**dormant, not removed**: code, tests, and cards format stay green and unchanged; the plugins
+are the user's to uninstall. Recorded in `Quiz Standards.md` -> "Pivot, same day". Phase 5's
+character/CSS idea now naturally targets the quiz page, not the SR modal. Test count: 134/134
+across seven suites.
+
 ---
 
 ## Handoff: who does what

@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Tests for serve_quiz.py. Runs standalone: `python3 tests/test_serve_quiz.py`.
+
+New file for new behavior. Covers: bank scanning, last-attempt history (facts,
+not scheduling), session validation (all-or-nothing), appending to both logs
+through reject.py's mechanics, and a live HTTP round trip on an ephemeral
+port -- picker payload, bank fetch, auto-log POST, and the failure modes
+(invalid reason -> 400 and nothing written; unknown paths -> 404).
+"""
+import json
+import os
+import sys
+import tempfile
+import threading
+import urllib.request
+import urllib.error
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import serve_quiz  # noqa: E402
+
+
+SOURCE = "Statistical Mechanics/Sources/Book X/Extraction/Chapter 2.extract.txt"
+
+
+def _bank_data(n=2):
+    return {
+        "source_file": SOURCE,
+        "generated": "2026-07-26",
+        "question_count": n,
+        "questions": [
+            {"number": i + 1, "stem": f"Stem {i + 1}", "kind": "mc",
+             "options": ["a", "b"], "correct_indices": [0], "source_file": SOURCE,
+             "location": "p. 1", "quote": "q", "bloom": "recall",
+             "distractor_misconceptions": [None], "warnings": []}
+            for i in range(n)
+        ],
+        "bank_warnings": [],
+    }
+
+
+def _make_vault(d):
+    vault = os.path.join(d, "vault")
+    quiz_dir = os.path.join(vault, "Sources", "Book X", "Quizzes")
+    os.makedirs(os.path.join(vault, ".obsidian"))
+    os.makedirs(quiz_dir)
+    bank_path = os.path.join(quiz_dir, "Chapter 2.quiz-bank.json")
+    with open(bank_path, "w", encoding="utf-8") as fh:
+        json.dump(_bank_data(), fh)
+    # A decoy inside .obsidian must not be scanned.
+    with open(os.path.join(vault, ".obsidian", "x.quiz-bank.json"), "w", encoding="utf-8") as fh:
+        fh.write("{}")
+    return vault, bank_path
+
+
+def test_scan_banks_finds_banks_and_skips_hidden_dirs():
+    with tempfile.TemporaryDirectory() as d:
+        vault, bank_path = _make_vault(d)
+        found = serve_quiz.scan_banks(vault)
+        assert len(found) == 1
+        assert found[0]["name"] == "Chapter 2"
+        assert found[0]["question_count"] == 2
+        assert found[0]["source_file"] == SOURCE
+        assert os.path.samefile(found[0]["path"], bank_path)
+
+
+def test_last_attempts_reads_history_facts():
+    with tempfile.TemporaryDirectory() as d:
+        log = os.path.join(d, "responses.jsonl")
+        entries = [
+            {"timestamp": "2026-07-01T10:00:00", "source_file": SOURCE, "correct": True},
+            {"timestamp": "2026-07-01T10:01:00", "source_file": SOURCE, "correct": False},
+            {"timestamp": "2026-07-20T09:00:00", "source_file": SOURCE, "correct": True},
+            {"timestamp": "2026-07-20T09:01:00", "source_file": SOURCE, "correct": True},
+            # correct=null (a harvested accept) must not pollute the score.
+            {"timestamp": "2026-07-21T09:00:00", "source_file": SOURCE, "correct": None},
+            {"timestamp": "2026-07-05T08:00:00", "source_file": "other.txt", "correct": False},
+        ]
+        with open(log, "w", encoding="utf-8") as fh:
+            for e in entries:
+                fh.write(json.dumps(e) + "\n")
+        hist = serve_quiz.last_attempts(log)
+        # Latest graded day for SOURCE is 20/07, both correct that day.
+        assert hist[SOURCE]["last_taken"] == "2026-07-20"
+        assert hist[SOURCE]["last_score_pct"] == 100
+        assert hist["other.txt"]["last_score_pct"] == 0
+        assert serve_quiz.last_attempts(os.path.join(d, "missing.jsonl")) == {}
+
+
+def test_validate_session_is_all_or_nothing_shaped():
+    ok = [{"response": "accept", "stem": "s", "source_file": "f"}]
+    assert serve_quiz.validate_session(ok) is None
+    assert serve_quiz.validate_session([]) is not None
+    assert serve_quiz.validate_session("nope") is not None
+    assert "response" in serve_quiz.validate_session(
+        [{"response": "maybe", "stem": "s", "source_file": "f"}])
+    assert "reason" in serve_quiz.validate_session(
+        [{"response": "reject", "reason": "too-hard", "stem": "s", "source_file": "f"}])
+
+
+def test_append_session_writes_both_logs():
+    with tempfile.TemporaryDirectory() as d:
+        resp_log = os.path.join(d, "responses.jsonl")
+        rej_log = os.path.join(d, "rejections.jsonl")
+        entries = [
+            {"response": "accept", "stem": "s1", "source_file": SOURCE,
+             "note": "", "correct": True, "timestamp": "2026-07-26T12:00:00"},
+            {"response": "reject", "reason": "trivia", "stem": "s2",
+             "source_file": SOURCE, "note": "lookup", "correct": False,
+             "timestamp": "2026-07-26T12:01:00"},
+        ]
+        counts = serve_quiz.append_session(entries, resp_log, rej_log)
+        assert counts == {"responses_logged": 2, "rejections_logged": 1}
+        with open(resp_log, encoding="utf-8") as fh:
+            resp = [json.loads(l) for l in fh]
+        with open(rej_log, encoding="utf-8") as fh:
+            rej = [json.loads(l) for l in fh]
+        assert len(resp) == 2 and len(rej) == 1
+        assert resp[0]["response"] == "accept" and resp[0]["correct"] is True
+        assert resp[1]["reason"] == "trivia" and resp[1]["kind"] == "quality"
+        assert rej[0]["reason"] == "trivia" and rej[0]["note"] == "lookup"
+
+
+class _LiveServer:
+    """Context manager: serve_quiz on an ephemeral port, in a thread."""
+
+    def __init__(self, vault, resp_log, rej_log):
+        self.server = serve_quiz.make_server(vault, 0, resp_log, rej_log)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def get(self, path):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as r:
+                return r.status, json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read().decode("utf-8"))
+
+    def post(self, path, payload):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}{path}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read().decode("utf-8"))
+
+
+def test_http_round_trip():
+    with tempfile.TemporaryDirectory() as d:
+        vault, _ = _make_vault(d)
+        resp_log = os.path.join(d, "responses.jsonl")
+        rej_log = os.path.join(d, "rejections.jsonl")
+        with _LiveServer(vault, resp_log, rej_log) as live:
+            status, data = live.get("/banks")
+            assert status == 200
+            assert len(data["banks"]) == 1
+            bank_meta = data["banks"][0]
+            assert bank_meta["name"] == "Chapter 2"
+            assert bank_meta["history"] is None  # nothing logged yet
+
+            status, bank = live.get(f"/bank?id={bank_meta['id']}")
+            assert status == 200 and len(bank["questions"]) == 2
+
+            status, counts = live.post("/log", {"responses": [
+                {"response": "accept", "stem": "Stem 1", "source_file": SOURCE,
+                 "note": "", "correct": True},
+                {"response": "reject", "reason": "extraction-artifact",
+                 "stem": "Stem 2", "source_file": SOURCE,
+                 "note": "sign lost", "correct": False},
+            ]})
+            assert status == 200
+            assert counts == {"responses_logged": 2, "rejections_logged": 1}
+
+            # History now reflects the session just logged.
+            status, data = live.get("/banks")
+            hist = data["banks"][0]["history"]
+            assert hist is not None and hist["last_score_pct"] == 50
+
+            # Invalid reason: 400, and nothing appended (all-or-nothing).
+            before = os.path.getsize(resp_log)
+            status, err = live.post("/log", {"responses": [
+                {"response": "reject", "reason": "nope", "stem": "s",
+                 "source_file": SOURCE}]})
+            assert status == 400 and "reason" in err["error"]
+            assert os.path.getsize(resp_log) == before
+
+            # Unknown ids and paths refuse rather than guess.
+            status, _ = live.get("/bank?id=99")
+            assert status == 404
+            status, _ = live.get("/definitely-not-a-route")
+            assert status == 404
+
+
+def _run():
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print(f"PASS {t.__name__}")
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f"FAIL {t.__name__}: {exc}")
+    print(f"\n{len(tests) - failed}/{len(tests)} passed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_run())
