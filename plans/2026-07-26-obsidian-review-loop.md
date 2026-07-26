@@ -6,6 +6,29 @@ reasoning, Part D is the phased work.*
 
 ---
 
+## Handoff: who does what
+
+**Phase 0 is done by the human, before this plan is handed to an agent.** It requires installing
+plugins and visually confirming rendering inside Obsidian — not something a headless agent can
+do, and an agent that "reports" it without doing it would poison every later phase. By the time
+you are reading this as an implementing agent, `plans/2026-07-26-spike-results.md` should already
+exist: **read it first and treat it as fact**, including any fallback it records. If that file is
+missing or its findings are inconclusive, **stop and ask** rather than assuming Phase 0 passed.
+
+| Phase | Owner | Notes |
+|---|---|---|
+| 0 — spike | **Human** | Prerequisite. Produces `plans/2026-07-26-spike-results.md`. |
+| 1 — design note | Agent **drafts**, human approves | Vault prose in the user's voice; AI Use Policy applies. Hand the text over rather than committing it to the vault unreviewed. |
+| 2 — `export_srs.py` | **Agent** | Well-specified, test-gated. The main build. |
+| 3 — `harvest_feedback.py` | **Agent** | Well-specified, test-gated. |
+| 4 — docs | Agent **drafts**, human approves | Same vault-prose caveat as Phase 1. |
+| 5 — character | Agent, optional | Cosmetic only, strictly last. |
+
+**Working constraints for the agent:** work on a **branch in `PHD--tooling`**, not `main`, and
+do **not** commit to the vault repo — it auto-commits and auto-pushes every couple of minutes, so
+a mistake there reaches GitHub before anyone can review it. Deliver Phase 1 and 4 vault text as
+proposed content for the human to paste.
+
 ## The ask, in one line
 
 Review the questions the quizard already generates **inside Obsidian**, on a spaced-repetition
