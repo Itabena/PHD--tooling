@@ -29,6 +29,43 @@ do **not** commit to the vault repo — it auto-commits and auto-pushes every co
 a mistake there reaches GitHub before anyone can review it. Deliver Phase 1 and 4 vault text as
 proposed content for the human to paste.
 
+## PROTECTED — the existing pipeline is not yours to change
+
+This work is **strictly additive**. The generation, verification, and extraction pipeline was
+built over many sessions against a deliberately frozen toolchain, and it is the thing that makes
+every question trustworthy. Breaking it silently is the worst possible outcome of this plan —
+far worse than not shipping the review loop at all.
+
+**Do not modify, refactor, reformat, "clean up", or regenerate any of these:**
+
+- `.claude/skills/vault-quizard/build_quiz.py` — generation, quote verification, tier-2 OCR
+  fallback, misconception/Bloom/errata checks
+- `.claude/skills/vault-quizard/reject.py`, `distill_rejections.py`, `vaultutil.py`
+- `extraction/apply_glyph_map.py`, `extraction/resolve_math_glyphs.py`, `extraction/glyph-map.tsv`
+- **Every existing test file and fixture**, including
+  `tests/fixtures/itfns-regression.quiz.golden.md` — the golden must not be regenerated
+- **Every frozen vault artifact**: any `*.extract.txt`, `*.raw.txt`, `*.extract.tex`. These are
+  frozen by standard; re-extraction is a new dated file and is not part of this plan.
+
+**You may** import from those modules and call them read-only (`from build_quiz import
+default_quiz_dir`, reusing `reject.py`'s reason list and `vaultutil.normalize_ws`). That is the
+intended reuse. **You may not** change their signatures, move code between them, or restructure
+them to make importing more convenient. If importing is awkward, write the small adapter in
+*your* new file.
+
+**New code goes in new files**: `export_srs.py`, `harvest_feedback.py`, and their own new test
+files `tests/test_export_srs.py`, `tests/test_harvest_feedback.py`. Do not append tests to the
+existing suites.
+
+**The gate, stated so it is checkable:** after your work, `git diff` against the branch point
+must show **zero changes** to any path listed above. The existing 92 tests must pass **unmodified**
+— "green" achieved by editing a test to match new behavior is a failure, not a pass, and will be
+treated as such in review.
+
+**If any of this appears to genuinely require changing a protected file, stop and ask the human.**
+Do not decide it yourself. A blocked phase reported honestly is a good outcome; a quietly
+refactored verification pipeline is not.
+
 ## The ask, in one line
 
 Review the questions the quizard already generates **inside Obsidian**, on a spaced-repetition
@@ -300,7 +337,10 @@ Commit: `feat: quizard character and review-modal styling`.
 
 ## Acceptance criteria
 
-- Every phase is a separate commit; 92 existing tests green plus new tests for new behavior.
+- **Zero diff against every path in the PROTECTED section above.** Check this explicitly before
+  declaring done, and report the check.
+- Every phase is a separate commit; the 92 existing tests pass **unmodified**, plus new tests in
+  new files for new behavior.
 - Every code change preceded by its dated note addition (`Quiz Standards.md`).
 - Phase 0's findings are recorded honestly, including anything that failed, and the fallbacks are
   taken rather than worked around.
