@@ -297,6 +297,11 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="after the server is up (or found already running), open the "
                              "quiz page: 'obsidian' = Web Viewer tab via obsidian://web-open, "
                              "'browser' = default browser")
+    parser.add_argument("--open-uri", default=None,
+                        help="launch this exact URI instead of --open's built-ins once the "
+                             "server is up -- e.g. an obsidian://advanced-uri?commandid=... "
+                             "that runs 'Web viewer: Open web viewer' on a build where "
+                             "web-open is unrecognized and the viewer homepage is the quiz")
     args = parser.parse_args(argv)
 
     vault_root = resolve_vault_root(args.vault_root, os.getcwd())
@@ -308,7 +313,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     responses_log = args.responses_log or RESPONSES_LOG
     rejections_log = args.rejections_log or reject.DEFAULT_LOG
 
-    target = open_target(args.open, args.port)
+    target = args.open_uri or open_target(args.open, args.port)
 
     try:
         server = make_server(vault_root, args.port, responses_log, rejections_log)
