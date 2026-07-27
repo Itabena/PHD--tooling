@@ -44,11 +44,15 @@ The spike exposed two implementation details rather than blockers:
   depends on color alone. Verified end-to-end in Obsidian against a 2-question fixture: both
   screens, the reason gate, the results screen, and auto-logging into the two logs.
   A real bug fell out of that fixture run — a bank carrying a UTF-8 BOM read as unreadable;
-  bank reads now use `utf-8-sig`, with a regression test. Test count: 138/138. Not started;
-  awaiting a human go/no-go (also gated on both repos being pushed).
+  bank reads now use `utf-8-sig`, with a regression test.
+
+**Test count after the Windows Phase-5 work rebased onto the Mac bring-up: 141/141** across the
+seven suites (build_quiz 59, reject 8, distill 9, export_srs 23, harvest_feedback 14,
+serve_quiz 12, apply_glyph_map 16).
 
 All 92 pre-existing tests pass unmodified; zero diff against every PROTECTED path was verified
-against the branch point. Neither repo has been pushed (not yet authorized).
+against the branch point. Both repos are pushed: the tooling branch
+`feat/obsidian-review-loop` (Windows and Mac work now on one history) and the vault's `main`.
 
 **Same-day pivot (26/07/2026, after Phases 1–4 landed):** on the user's direction, the daily
 review surface became the HTML quiz builder served locally (`serve_quiz.py`, stdlib only) and
