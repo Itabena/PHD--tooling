@@ -1,0 +1,6 @@
+# Pinned MCP server packages, installed by setup-mcp into a per-user runtime dir
+# (Windows: %LOCALAPPDATA%\phd-tooling\mcp   macOS: ~/.local/share/phd-tooling/mcp),
+# never globally and never fetched at launch. Bump deliberately, then run mcp-doctor.
+# Both need Node >= 22.12 (Node 22 or 24 LTS run on macOS 13.5+ / Ventura).
+@bitbonsai/mcpvault@0.18.7
+zotero-local-mcp-bridge-stdio-adapter@0.1.61

@@ -10,3 +10,7 @@ animations/node_modules/
 animations/package.json
 animations/package-lock.json
 animations/media/
+
+# Per-machine MCP settings live in ~/.config/phd-tooling/machine.env; guard
+# against a copy landing in the repo by mistake (see mcp/README.md).
+machine.env
