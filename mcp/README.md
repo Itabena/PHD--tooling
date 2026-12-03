@@ -10,6 +10,12 @@ small **per-machine, unsynced** settings file, and one command checks that they 
 
 Other servers already in your configs (e.g. `zotero` web API, `headroom`) are left untouched.
 
+Set `ZOTERO_AUDIT_SCRIPT` in `machine.env` to route `zotero-local-mcp-bridge` through
+`zotero-audit.js` (logs every library change). Claude Code then uses stdio instead of http.
+Once the audited entry passes `mcp-doctor`, remove any older hand-made Zotero bridge entry
+(e.g. `zotero-write`) and the old filesystem-based vault entry by hand, so each client
+sees one vault server and one bridge.
+
 ## Why not `@modelcontextprotocol/server-filesystem`?
 
 That server implements MCP *roots*: when a client advertises roots, they **replace**

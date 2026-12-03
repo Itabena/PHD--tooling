@@ -33,7 +33,7 @@ const DEFAULT_BRIDGE_URL = 'http://127.0.0.1:23119/zotero-local-mcp-bridge/mcp';
 const SETTING_KEYS = [
   'OBSIDIAN_VAULT', 'ZOTERO_PDF_DIR', 'ZOTERO_BRIDGE_URL', 'OBSIDIAN_READ_ONLY',
   'PHD_MCP_HOME', 'CLAUDE_DESKTOP_CONFIG', 'CLAUDE_CODE_CONFIG',
-  'DOCTOR_NOTE', 'DOCTOR_ZOTERO_QUERY',
+  'DOCTOR_NOTE', 'DOCTOR_ZOTERO_QUERY', 'ZOTERO_AUDIT_SCRIPT',
 ];
 
 // ---------------------------------------------------------------- settings
@@ -78,6 +78,7 @@ export function loadSettings() {
   for (const k of SETTING_KEYS) s[k] = process.env[k] ?? fromFile[k] ?? '';
   s.OBSIDIAN_VAULT = expandPath(s.OBSIDIAN_VAULT);
   s.ZOTERO_PDF_DIR = expandPath(s.ZOTERO_PDF_DIR);
+  s.ZOTERO_AUDIT_SCRIPT = expandPath(s.ZOTERO_AUDIT_SCRIPT);
   s.PHD_MCP_HOME = s.PHD_MCP_HOME ? expandPath(s.PHD_MCP_HOME) : defaultMcpHome();
   s.ZOTERO_BRIDGE_URL = s.ZOTERO_BRIDGE_URL || DEFAULT_BRIDGE_URL;
   s.OBSIDIAN_READ_ONLY = /^(1|true|yes)$/i.test(s.OBSIDIAN_READ_ONLY);
@@ -160,14 +161,24 @@ export function buildServers(s) {
   // Absolute node + absolute script: no reliance on PATH, npx, or a network fetch at
   // launch (GUI apps on macOS get a minimal PATH; npx @latest can change under you).
   const vaultArgs = [p.vaultServer, s.OBSIDIAN_VAULT, ...(s.OBSIDIAN_READ_ONLY ? ['--read-only'] : [])];
+  const adapterArgs = [p.zoteroAdapter, '--endpoint', s.ZOTERO_BRIDGE_URL];
+  // Optional: route Zotero traffic through the zotero-audit.js logger (it logs every
+  // library-changing tool call). That needs stdio, so Claude Code then uses stdio too.
+  const host = os.hostname().replace(/\..*$/, '');
+  const audited = client => ({
+    command: p.node,
+    args: [s.ZOTERO_AUDIT_SCRIPT, '--', p.node, ...adapterArgs],
+    env: { ZOTERO_AUDIT_CLIENT: `${client} (${host})` },
+  });
+  const audit = Boolean(s.ZOTERO_AUDIT_SCRIPT);
   return {
     desktop: {
       'obsidian-phd': { command: p.node, args: vaultArgs },
-      'zotero-local-mcp-bridge': { command: p.node, args: [p.zoteroAdapter, '--endpoint', s.ZOTERO_BRIDGE_URL] },
+      'zotero-local-mcp-bridge': audit ? audited('Claude Desktop') : { command: p.node, args: adapterArgs },
     },
     code: {
       'obsidian-phd': { type: 'stdio', command: p.node, args: vaultArgs, env: {} },
-      'zotero-local-mcp-bridge': { type: 'http', url: s.ZOTERO_BRIDGE_URL },
+      'zotero-local-mcp-bridge': audit ? { type: 'stdio', ...audited('Claude Code') } : { type: 'http', url: s.ZOTERO_BRIDGE_URL },
     },
   };
 }
@@ -319,6 +330,7 @@ function main() {
   const warnings = [];
   if (!s.ZOTERO_PDF_DIR) warnings.push('ZOTERO_PDF_DIR unset (only used by mcp-doctor to confirm linked PDFs resolve)');
   else if (!fs.existsSync(s.ZOTERO_PDF_DIR)) warnings.push(`ZOTERO_PDF_DIR does not exist yet: ${s.ZOTERO_PDF_DIR}`);
+  if (s.ZOTERO_AUDIT_SCRIPT && !fs.existsSync(s.ZOTERO_AUDIT_SCRIPT)) problems.push(`ZOTERO_AUDIT_SCRIPT not found: ${s.ZOTERO_AUDIT_SCRIPT}`);
 
   console.log(`mode:          ${o.apply ? 'APPLY' : 'plan (dry run; re-run with --apply to write)'}`);
   console.log(`node:          ${process.execPath} (v${process.versions.node})`);
@@ -326,6 +338,7 @@ function main() {
   console.log(`vault:         ${s.OBSIDIAN_VAULT || '(unset)'}${s.OBSIDIAN_READ_ONLY ? ' [read-only]' : ''}`);
   console.log(`zotero pdfs:   ${s.ZOTERO_PDF_DIR || '(unset)'}`);
   console.log(`zotero bridge: ${s.ZOTERO_BRIDGE_URL}`);
+  console.log(`zotero audit:  ${s.ZOTERO_AUDIT_SCRIPT || '(off)'}`);
   console.log(`runtime dir:   ${s.PHD_MCP_HOME}`);
   for (const w of warnings) console.log(`WARN  ${w}`);
   if (problems.length) { for (const p of problems) console.error(`ERROR ${p}`); return 1; }
