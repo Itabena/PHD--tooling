@@ -165,9 +165,12 @@ export function buildServers(s) {
   // Optional: route Zotero traffic through the zotero-audit.js logger (it logs every
   // library-changing tool call). That needs stdio, so Claude Code then uses stdio too.
   const host = os.hostname().replace(/\..*$/, '');
+  // zotero-audit.js starts its child with shell:true on Windows, and cmd.exe splits
+  // unquoted args at spaces ('C:\Program' is not recognized), so quote them there.
+  const childArg = a => (process.platform === 'win32' && /[\s&()^|<>]/.test(a) ? `"${a}"` : a);
   const audited = client => ({
     command: p.node,
-    args: [s.ZOTERO_AUDIT_SCRIPT, '--', p.node, ...adapterArgs],
+    args: [s.ZOTERO_AUDIT_SCRIPT, '--', ...[p.node, ...adapterArgs].map(childArg)],
     env: { ZOTERO_AUDIT_CLIENT: `${client} (${host})` },
   });
   const audit = Boolean(s.ZOTERO_AUDIT_SCRIPT);
